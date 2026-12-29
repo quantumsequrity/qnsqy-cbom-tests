@@ -7,6 +7,7 @@ const fs = require("fs"), { randomBytes } = require("crypto");
 for (let at = 0; at < 1200; at += 1) { const key = Buffer.concat([Buffer.from("0000000b7373682d6564323535313900000020", "hex"), randomBytes(32)]).toString("base64"); fs.writeFileSync(`keys/${at}.pub`, `${"# a line\n".repeat(at % 9 ? at % 50 : 7200 + at / 9)}ssh-ed25519 ${key} a\n`); }
 fs.writeFileSync("one/nginx.conf", "ssl_protocols TLSv1;\n");
 for (const top of ["folder", "drop/dropme"]) { fs.writeFileSync(`${top}/etc/ssh/sshd_config`, "Ciphers 3des-cbc\n"); fs.writeFileSync(`${top}/a.conf`, "ssl_protocols TLSv1;\n"); fs.writeFileSync(`${top}/.hidden/b.conf`, "ssl_protocols TLSv1;\n"); }'
+for top in folder drop/dropme; do mkdir $top/private; cp $top/a.conf $top/private/; chmod 000 $top/private; done
 tar -cf one/system.tar -C / usr/bin usr/lib etc 2>/dev/null; ls -l one/system.tar
 swiftc -O -o drag try-mac/drag.swift
 node try-mac/serve.mjs "$site" & server=$!
