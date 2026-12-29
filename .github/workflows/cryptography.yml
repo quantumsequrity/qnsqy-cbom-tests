@@ -13,10 +13,8 @@ jobs:
         with:
           persist-credentials: false
       - id: cbom
-        uses: quantumsequrity/qnsqy-cbom@7d85e805cb3682617b8ca659eef228acf6f5c475 # v1.0.0
+        uses: quantumsequrity/qnsqy-cbom@v1
         with:
-          archive: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.0.0/qnsqy-cbom-1.0.0-linux-x86_64.tar.gz
-          sha256: 9ef9a06ac8174795a8bfaea3457b003979c8e4ad8d5cd0ef0e019124f9df9c77
           baseline: cbom.baseline.json
           fail-on: high
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

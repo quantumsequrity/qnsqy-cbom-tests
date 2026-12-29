@@ -1,0 +1,23 @@
+name: one line
+on: push
+permissions:
+  contents: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: quantumsequrity/qnsqy-cbom@v1
+      - name: what it left
+        shell: bash
+        run: |
+          ls -l cbom.cdx.json cbom.sarif
+          grep -c '"cryptographic-asset"' cbom.cdx.json
+          grep -A3 '"name": "qnsqy-cbom"' cbom.cdx.json | grep -m1 '"version": "1.1.0"'
