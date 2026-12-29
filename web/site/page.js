@@ -16,6 +16,10 @@ let ready = false;
 let broken = false; // the scanner could not start
 const map = { count: 0, closed: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0, start: true };
 
+// The files that belong to this version of the page, each with its address and
+// its hash (mark.py). The browser refuses one of another version.
+const PARTS = JSON.parse(at('parts').textContent);
+
 // All that the page needs is loaded once. From then on a second policy refuses
 // every further request, and the page works on when the network is gone. The
 // examples: a title, and the file in the folder examples.
@@ -26,9 +30,10 @@ const EXAMPLES = {
 };
 const loaded = load();
 async function load() {
-  const get = async (path) => {
-    const answer = await fetch(path);
-    if (!answer.ok) throw new Error(path);
+  const get = async (name) => {
+    const [address, integrity] = PARTS[name];
+    const answer = await fetch(address, { integrity });
+    if (!answer.ok) throw new Error(name);
     return answer;
   };
   const compiled = 'pkg/qnsqy_cbom_web_bg.wasm';
@@ -128,6 +133,7 @@ function clear(text, start) {
   canvas.setAttribute('aria-hidden', start);
   at('drop').hidden = !start;
   at('legend').hidden = start;
+  what.classList.remove('late');
   say(text);
   draw();
 }

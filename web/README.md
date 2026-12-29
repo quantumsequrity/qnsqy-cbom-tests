@@ -15,6 +15,8 @@ web/build.sh
 python3 -m http.server --directory web/site
 ```
 
+The build writes `site/index.html` from [index.html](index.html). The address of each file changes with its content, and its hash stands beside it, so that a browser never mixes the files of two versions.
+
 ## The letters
 
 The title is set in [Departure Mono](https://departuremono.com) by Helena Zhang, under the [SIL Open Font License 1.1](site/fonts/OFL.txt).

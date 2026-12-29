@@ -6,6 +6,7 @@
 // Usage: node web/try.mjs [folder of the page]
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, extname, normalize } from 'node:path';
@@ -20,9 +21,11 @@ const check = (name, right, said) => {
 };
 
 // The page on an address of this computer. The files that `lacks` names are
-// missing there, and those that `slow` names take a second.
-async function serve({ lacks, slow }) {
+// missing there, those that `slow` names take a second, and those that `other`
+// names are of another version of the page.
+async function serve({ lacks, slow, other }) {
   const missing = [];
+  const asked = []; // the addresses, each with the hash of what is behind it
   const server = createServer(async (ask, answer) => {
     let path = normalize(decodeURIComponent(new URL(ask.url, 'http://x').pathname));
     if (path === '/') path = '/index.html';
@@ -30,7 +33,8 @@ async function serve({ lacks, slow }) {
     try {
       if (lacks?.test(path)) throw new Error('left out');
       const content = await readFile(join(site, path));
-      answer.writeHead(200, { 'content-type': kinds[extname(path)] ?? 'application/octet-stream' }).end(content);
+      asked.push([ask.url, createHash('sha256').update(content).digest('hex')]);
+      answer.writeHead(200, { 'content-type': kinds[extname(path)] ?? 'application/octet-stream' }).end(other?.test(path) ? Buffer.concat([content, Buffer.from('\n')]) : content);
     } catch {
       missing.push(path);
       answer.writeHead(404).end();
@@ -38,7 +42,7 @@ async function serve({ lacks, slow }) {
   });
   await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
   const end = () => { server.close(); server.closeAllConnections(); };
-  return { address: `http://127.0.0.1:${server.address().port}/`, missing, end };
+  return { address: `http://127.0.0.1:${server.address().port}/`, missing, asked, end };
 }
 
 const place = await mkdtemp(join(tmpdir(), 'page-'));
@@ -146,6 +150,11 @@ try {
   await page.ask('document.querySelector("[data-example=image]").click()');
   await page.says('the example is scanned, and called one', /^Example: shop-image\.tar, 9 files read\.\n3 of them have cryptography that has to change\.$/);
   check('no file is missing', !page.missing.length, page.missing.join(', '));
+
+  // The address of a file changes with its content. So a browser that kept the
+  // files of an older page does not use them for this one.
+  const plainly = page.asked.filter(([address, hash]) => !/^\/$|\.(svg|woff2)$/.test(address) && address.split('?')[1] !== hash.slice(0, 12));
+  check('each file is asked for by an address that changes with it', page.asked.length > 8 && !plainly.length, plainly.map(([address]) => address).join(', '));
   const first = await page.ask(`(() => {
     const report = [...document.getElementById('report').shadowRoot.querySelectorAll('h2')].map((one) => one.textContent.replace(/ \\(.*/, ''));
     return document.getElementById('what').compareDocumentPosition(document.getElementById('squares')) + ' ' + report[0] + ' ' + report.slice(-2, -1);
@@ -347,6 +356,19 @@ try {
   await plain.says('it works without its letters', /^Example: shop-image\.tar, 9 files read/);
   const simple = await picture(plain);
   check('and a picture can be saved without them', simple === 'image/png 1200x630', simple);
+
+  // A file of another version is not used, whatever its address says.
+  for (const [file, looks, wanted] of [
+    ['page.js', `getComputedStyle(document.getElementById('what')).visibility + ' ' + document.getElementById('what').textContent`, /^visible The page could not start\./],
+    ['worker.js', `document.getElementById('what').textContent`, /^The scanner could not start\./],
+    ['qnsqy_cbom_web_bg.wasm', `document.getElementById('what').textContent`, /^The scanner could not start\./],
+    ['style.css', `document.getElementById('version').textContent && document.styleSheets.length + ' styles'`, /^0 styles$/],
+  ]) {
+    const mixed = await visit({ other: new RegExp(`/${file}$`) });
+    let now;
+    for (const end = Date.now() + 8000; Date.now() < end && !wanted.test(now); await later(100)) now = await mixed.ask(looks);
+    check(`${file} of another version is not used`, wanted.test(now), now);
+  }
 
   // When the scanner cannot be loaded, the page says so, also after a choice.
   const without = await visit({ lacks: /\.wasm$/ });

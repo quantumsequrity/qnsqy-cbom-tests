@@ -47,8 +47,8 @@
   </section>
 
   <section class="map">
-    <p class="what" id="what" aria-live="polite"></p>
-    <noscript><p>This page needs JavaScript. The program for your computer does not: npx qnsqy-cbom scan .</p></noscript>
+    <p class="what late" id="what" aria-live="polite">The page could not start. It needs JavaScript. Load it again, or use the program for your computer: npx qnsqy-cbom scan .</p>
+    <noscript><style>.late{animation:none}</style></noscript>
     <div class="field start" id="field">
       <canvas id="squares" role="img" aria-labelledby="what" aria-hidden="true"></canvas>
       <label class="drop" id="drop" for="files" hidden><span>Drop a file here</span></label>
@@ -100,6 +100,9 @@
   <p>qnsqy-cbom <span id="version"></span>. A scan finds what this tool recognises. No findings is not proof that no cryptography is present, and no result is a certification.</p>
   <p><a href="https://github.com/quantumsequrity/qnsqy-cbom/blob/main/LICENSE">Apache License 2.0</a>. <a href="licenses.txt">Licences of the libraries in this page</a>.</p>
 </footer>
+<script type="application/json" id="parts">
+["pkg/qnsqy_cbom_web.js", "pkg/qnsqy_cbom_web_bg.wasm", "worker.js", "examples/shop-image.tar", "examples/nginx.conf", "examples/etc/ssh/sshd_config"]
+</script>
 <script type="module" src="page.js"></script>
 </body>
 </html>
