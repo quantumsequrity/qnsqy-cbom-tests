@@ -2072,6 +2072,19 @@ fn password_of_a_device(asset: &Asset) -> Option<Finding> {
     ))
 }
 
+/// Whether a certificate is signed with its own key, as a root is. An old one
+/// has no identifiers of keys, and then its names tell it alone.
+///
+/// Whoever trusts such a certificate trusts it because it stands in a list,
+/// and nobody relies on its signature. RFC 5280, section 6.1: "When the trust
+/// anchor is provided in the form of a self-signed certificate, this
+/// self-signed certificate is not included as part of the prospective
+/// certification path." So a weak hash in that signature is no weakness.
+fn signs_itself(asset: &Asset) -> bool {
+    let said = |name: &str| asset.properties.get(name).map(String::as_str);
+    said("x509.selfIssued") == Some("true") && said("x509.selfSigned") != Some("false")
+}
+
 fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) {
     let AssetKind::Certificate(cert) = &asset.kind else {
         return;
@@ -2089,6 +2102,7 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
             _ => None,
         });
     let signature = spec_of(inv, cert.signature_algorithm.as_deref());
+    let by_another = !signs_itself(asset);
     // A certificate rests on its key and on the signature of its issuer.
     // Each one that is missing or not known is said, in one finding, and
     // the certificate is then not called post-quantum on the strength of
@@ -2123,7 +2137,9 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
     }
     if let Some(spec) = signature.filter(|spec| spec.family != Family::Unknown) {
         uses.push((spec, Use::Signature));
-        weakness_findings(asset, spec, "The issuer's signature", out);
+        if by_another {
+            weakness_findings(asset, spec, "The issuer's signature", out);
+        }
     }
     // A name that is not read as a whole keeps its weak words, and the
     // quantum class of its standing parts.
@@ -2140,7 +2156,9 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
                 };
                 uses.push((part, how));
             }
-            weakness_findings(asset, spec, role, out);
+            if is_key || by_another {
+                weakness_findings(asset, spec, role, out);
+            }
         }
     }
     // Where the links of a certificate disagree, each of them counts.
@@ -2165,7 +2183,9 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
                 Use::Signature
             };
             uses.push((spec, how));
-            weakness_findings(asset, spec, what, out);
+            if is_key || by_another {
+                weakness_findings(asset, spec, what, out);
+            }
         }
     }
     // The years of NIST IR 8547 hold for the algorithms its tables list.
@@ -2349,7 +2369,9 @@ const USE_NOT_KNOWN: &str = " Whether anything uses it is not known.";
 
 /// A key that is out of use stays in the report with its findings, because
 /// old data and old signatures rest on it. Each finding says the state:
-/// without it the report would read as if the key was in use.
+/// without it the report would read as if the key was in use. A weak public
+/// key that is out of use is not urgent: it is kept to check what was signed
+/// with it, as a distributor keeps the keys of its older versions.
 fn out_of_use(inv: &Inventory, out: &mut [Finding]) {
     for found in out.iter_mut() {
         let Some(asset) = inv.get(&found.asset) else {
@@ -2384,6 +2406,14 @@ fn out_of_use(inv: &Inventory, out: &mut [Finding]) {
             found.message.push_str(why);
         }
         found.message.push('.');
+        let kept = matches!(&asset.kind, AssetKind::Material(key)
+            if key.kind == MaterialType::PublicKey && key.state == Some(KeyState::Deactivated));
+        if kept && found.category == Category::WeakToday {
+            found.severity = found.severity.min(Severity::Low);
+            found.advice = "Nothing new rests on it. Keep it only as long as old signatures are \
+                            checked with it."
+                .to_string();
+        }
     }
 }
 
@@ -4612,6 +4642,89 @@ mod tests {
                 "quantum/signature"
             ]
         );
+    }
+
+    /// A root is trusted because it stands in a list, not for its signature on
+    /// itself. So the hash in that signature is no weakness, and the size of
+    /// its key is one.
+    #[test]
+    fn the_signature_of_a_root_on_itself_is_not_called_weak() {
+        let judged = |bits: u32, digest: HashAlg, said: &[(&str, &str)]| -> Vec<&'static str> {
+            let mut found = Found::new();
+            certificate(
+                &mut found,
+                AlgorithmSpec::new(Family::Rsa).bits(bits),
+                AlgorithmSpec::new(Family::Rsa)
+                    .scheme(RsaScheme::Pkcs1v15Signature)
+                    .with_digest(digest),
+                false,
+                1_800_000_000,
+                CertState::Active,
+            );
+            let root = found.assets.last_mut().unwrap();
+            for (name, value) in said {
+                root.properties
+                    .insert((*name).to_string(), (*value).to_string());
+            }
+            rules(&inventory(found))
+        };
+        let own: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "true")];
+        // An old root names no identifiers of keys.
+        let old: &[(&str, &str)] = &[("x509.selfIssued", "true")];
+        for hash in [HashAlg::Sha1, HashAlg::Md5, HashAlg::Sha256] {
+            for said in [own, old] {
+                assert_eq!(judged(2048, hash, said), ["quantum/signature"], "{hash:?}");
+            }
+        }
+        assert_eq!(
+            judged(1024, HashAlg::Sha1, own),
+            ["weak/key-size", "quantum/signature"]
+        );
+        // Another key has signed: it counts.
+        let other: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "false")];
+        for said in [other, &[("x509.selfIssued", "false")], &[]] {
+            assert!(judged(2048, HashAlg::Sha1, said).contains(&"weak/sha1-signature"));
+        }
+    }
+
+    /// The keys that a distributor once signed with are kept so that its old
+    /// signatures can be checked. Nothing new rests on them.
+    #[test]
+    fn a_public_key_that_is_out_of_use_is_not_urgent() {
+        let judged = |kind: MaterialType, state: Option<KeyState>| {
+            let mut found = Found::new();
+            let spec = AlgorithmSpec::new(Family::Dsa).bits(1024);
+            let algorithm = keys::emit_algorithm(&mut found, &spec, Basis::Read, &occ(), &[], None);
+            let mut key = MaterialAsset::new(kind);
+            key.algorithm = Some(algorithm);
+            key.state = state;
+            let name = "crypto/key/x".to_string();
+            let kind = AssetKind::Material(Box::new(key));
+            found.add(Asset::new(
+                name,
+                "key".to_string(),
+                kind,
+                Basis::Read,
+                occ(),
+            ));
+            let inv = inventory(found);
+            let size = inv.findings.iter().find(|f| f.rule == "weak/key-size");
+            let size = size.unwrap();
+            (size.severity, size.advice.to_string())
+        };
+        let (severity, advice) = judged(MaterialType::PublicKey, Some(KeyState::Deactivated));
+        assert_eq!(severity, Severity::Low);
+        assert!(advice.contains("old signatures"), "{advice}");
+        for (kind, state) in [
+            (MaterialType::PublicKey, None),
+            (MaterialType::PublicKey, Some(KeyState::Active)),
+            (MaterialType::PublicKey, Some(KeyState::Compromised)),
+            (MaterialType::PrivateKey, Some(KeyState::Deactivated)),
+        ] {
+            let (severity, advice) = judged(kind, state);
+            assert_eq!(severity, Severity::High, "{kind:?} {state:?}");
+            assert!(advice.contains("Replace the key"), "{advice}");
+        }
     }
 
     #[test]
