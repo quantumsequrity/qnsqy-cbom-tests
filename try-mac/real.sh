@@ -16,16 +16,21 @@ events() { within 60 osascript -e 'tell application "System Events"' -e "$1" -e 
 front() { events "set frontmost of process \"$1\" to true"; sleep 1; }
 sleep 1; within 30 open -a Safari http://127.0.0.1:8080/; sleep 12; front Safari
 events 'tell process "Safari" to set position of window 1 to {0, 40}'; events 'tell process "Safari" to set size of window 1 to {1200, 900}'; sleep 3; shot 0-start
+sheets() { events 'count sheets of window 1 of process "Safari"'; }
+until_sheet() { # <0 or 1> <seconds>: until the open panel is gone or there
+  for at in $(seq 1 "$2"); do now=$(sheets); [ "$now" = "$1" ] && break; sleep 1; done; echo "open panel: $now after $at s"
+}
 choose() { # <x, y of the button> <path> <all?> <name> <seconds>
-  front Safari; for close in 1 2; do events 'key code 53'; sleep 1; done; ./drag $1; sleep 5
-  events 'keystroke "g" using {command down, shift down}'; sleep 3; printf %s "$2" | pbcopy; events 'keystroke "a" using command down'; events 'keystroke "v" using command down'; sleep 3; shot "$4-a"; events 'key code 36'; sleep 3
-  [ "$3" = all ] && { events 'keystroke "a" using command down'; sleep 2; }; shot "$4-b"; events 'key code 36'; sleep "$5"; shot "$4-c"
+  front Safari; for close in 1 2 3; do [ "$(sheets)" = 0 ] && break; events 'key code 53'; sleep 2; done
+  ./drag $1; until_sheet 1 60; sleep 4
+  events 'keystroke "g" using {command down, shift down}'; sleep 6; printf %s "$2" | pbcopy; events 'keystroke "a" using command down'; events 'keystroke "v" using command down'; sleep 4; shot "$4-a"; events 'key code 36'; sleep 5
+  [ "$3" = all ] && { events 'keystroke "a" using command down'; sleep 2; }; shot "$4-b"; events 'key code 36'; until_sheet 0 30; sleep "$5"; shot "$4-c"
 }
 mkdir -p drop-keys drop-large drop-file; cp -R keys drop-keys/; mv one/system.tar drop-large/; cp one/nginx.conf drop-file/
 drop() { # <folder that holds one thing> <name> <seconds>
   open "$PWD/$1"; sleep 4; front Finder
   events 'tell process "Finder" to set position of window 1 to {1210, 40}'; events 'tell process "Finder" to set size of window 1 to {700, 500}'; sleep 2
-  ./drag 1430 140 600 700; sleep "$3"; shot "$2"
+  ./drag 1446 144 600 700; sleep "$3"; shot "$2"
 }
 drop drop-file 5-file 5
 drop drop 6-folder 5

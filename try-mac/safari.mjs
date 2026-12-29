@@ -16,7 +16,8 @@ const choose = (make) => run(`const list = new DataTransfer(); for (const file o
 try {
   await api('POST', `${s}/timeouts`, { script: 60000, pageLoad: 60000 });
   await api('POST', `${s}/url`, { url: address }); console.log(await run('return navigator.userAgent'));
-  await later(3000); const start = await run('return [document.getElementById("what").textContent, document.getElementById("result").hidden, document.getElementById("drop").innerText, document.getElementById("version").textContent].join("|")'); console.log(/^\|true\|Drop a file here\|\d/.test(start) ? 'good' : 'WRONG', 'a fresh page asks for a file:', start); if (!/^\|true\|Drop a file here\|\d/.test(start)) process.exitCode = 1; await shot('start');
+  const ready = /^\|true\|Drop a file here\|\d/; let start = ''; for (const from = Date.now(); Date.now() - from < 60000 && !ready.test(start);) { await later(500); start = await run('return [document.getElementById("what").textContent, document.getElementById("result").hidden, document.getElementById("drop").innerText, document.getElementById("version").textContent].join("|")'); }
+  console.log(ready.test(start) ? 'good' : 'WRONG', 'a fresh page asks for a file:', start); if (!ready.test(start)) process.exitCode = 1; await shot('start');
   await run('document.querySelector("[data-example=image]").click()'); await says('the example is scanned', /^Example: shop-image\.tar, 9 files read\.\n3 of them have/); await shot('example');
   for (const to of ['https://example.com/', address]) console.log('fetch', to, await wait('const done = arguments[arguments.length - 1]; fetch(arguments[0], { mode: "no-cors" }).then(() => done("SENT"), () => done("refused"))', to));
   await choose(`() => Array.from({ length: 3000 }, (_, at) => new File(['ssl_protocols TLSv1.2;'], at + '.conf'))`); await says('3,000 files', /^3,000 files read\.\nAll of them have/); await shot('many');

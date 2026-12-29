@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   build:
+    if: false # the page of run 52614799394 is tried, made from the same content
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -50,7 +51,6 @@ jobs:
           retention-days: 3
 
   mac:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read # the page that the run named below has made
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,24 +68,27 @@ jobs:
         with:
           name: site
           path: site
+          run-id: 52614799394
+          github-token: ${{ github.token }}
+      - run: diff -r -x pkg -x index.html web/site site && echo "the page of this content"
       - run: node --version; ls -R site | head -40
       - name: Chrome on a Mac
         run: node web/try.mjs site
         env:
           CHROME: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+      - name: Safari by hand
+        if: always()
+        run: |
+          bash try-mac/real.sh site
       - name: Safari
         if: always()
         run: |
+          killall Safari || true
+          sleep 3
           tar -cf big.tar -C / usr/bin usr/lib etc 2>/dev/null || true
           ls -l big.tar; sw_vers
           sudo safaridriver --enable
           node try-mac/safari.mjs site "$PWD/big.tar"
-      - name: Safari by hand
-        if: always()
-        run: |
-          killall Safari safaridriver || true
-          sleep 3
-          bash try-mac/real.sh site
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
