@@ -44,8 +44,12 @@ jobs:
       - if: runner.os == 'macOS'
         run: mkdir -p .pixi/macOS-SDKs && pixi run -e osx build-osx ${{ matrix.config }}
         working-directory: staged-recipes
+      # The git of the environment looks for certificates in a place that is
+      # empty here. Those of the machine's own git are the same.
       - if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GIT_SSL_CAINFO: C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt
         run: pixi run -e win build-win ${{ matrix.config }}
         working-directory: staged-recipes
   lint:
