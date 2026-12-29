@@ -111,43 +111,6 @@ pub fn quantum_counts(inv: &Inventory) -> BTreeMap<Quantum, usize> {
     out
 }
 
-/// The most lines about libraries at the top of the report.
-const MAX_LIBRARIES: usize = 12;
-
-/// What the migration can use already: the libraries of programs, by whether
-/// their version has post-quantum algorithms. Nothing where that is not known.
-fn libraries_and_post_quantum(inv: &Inventory, out: &mut String) {
-    let known = crate::plan::libraries(inv);
-    let have = known
-        .have
-        .iter()
-        .map(|(name, what)| format!("yes  {name}: {what}"));
-    let lack = known
-        .lack
-        .iter()
-        .map(|(name, since)| format!("no   {name}: from {since} on"));
-    let lines: Vec<String> = have.chain(lack).collect();
-    if lines.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "\nLibraries and post-quantum cryptography");
-    for line in lines.iter().take(MAX_LIBRARIES) {
-        let _ = writeln!(out, "  {}", crate::error::terminal(line));
-    }
-    if lines.len() > MAX_LIBRARIES {
-        let _ = writeln!(
-            out,
-            "  ... and {} more; the CBOM lists every one",
-            lines.len() - MAX_LIBRARIES
-        );
-    }
-    let _ = writeln!(
-        out,
-        "  As the project of each library delivers it. Whether a program uses it is decided by \
-         the program and its settings."
-    );
-}
-
 /// The report as plain text.
 #[must_use]
 pub fn report(inv: &Inventory) -> String {
@@ -235,7 +198,7 @@ pub fn report(inv: &Inventory) -> String {
         }
     }
 
-    libraries_and_post_quantum(inv, &mut out);
+    super::ready::text(&mut out, inv);
 
     for category in Category::ALL {
         let list: Vec<&Finding> = inv
@@ -557,46 +520,6 @@ mod tests {
         assert!(text.contains("at etc/dhparam.pem:1"));
         assert!(text.contains("Do: "));
         assert!(text.contains("[high] FFDH-1024"));
-    }
-
-    #[test]
-    fn the_top_of_the_report_says_which_libraries_can_do_post_quantum() {
-        use crate::model::{AssetKind, LibraryAsset};
-        let made = |libraries: &[(&str, Option<&str>)]| {
-            let mut inv = Inventory::new(10);
-            for (at, (library, version)) in libraries.iter().enumerate() {
-                inv.insert(Asset::new(
-                    format!("crypto/library/{at}"),
-                    (*library).to_string(),
-                    AssetKind::Library(LibraryAsset {
-                        library: (*library).to_string(),
-                        version: version.map(ToString::to_string),
-                    }),
-                    Basis::Read,
-                    Occurrence::at(&format!("usr/lib/{at}.so")),
-                ));
-            }
-            inv.finish();
-            crate::assess::assess(&mut inv);
-            report(&inv)
-        };
-        let text = made(&[
-            ("OpenSSL", Some("3.5.10")),
-            ("OpenSSL", Some("3.0.13")),
-            ("Go standard library", Some("1.27.5")),
-            ("NSS", None),
-            ("libmd", Some("1.1.0")),
-        ]);
-        let block = "Libraries and post-quantum cryptography\n  \
-                     yes  Go standard library 1.27.5: ML-KEM, also in its TLS as X25519MLKEM768\n  \
-                     yes  OpenSSL 3.5.10: ML-KEM, ML-DSA and SLH-DSA\n  \
-                     no   OpenSSL 3.0.13: from OpenSSL 3.5 on\n";
-        assert!(text.contains(block), "{text}");
-        let first = text.find("Libraries and post-quantum").unwrap();
-        assert!(first < text.find("How complete").unwrap());
-        // Nothing is said where nothing is known.
-        let text = made(&[("NSS", None), ("libmd", Some("1.1.0"))]);
-        assert!(!text.contains("Libraries and post-quantum"), "{text}");
     }
 
     #[test]
