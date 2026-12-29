@@ -34,7 +34,7 @@ self.onmessage = ({ data }) => {
       found = wasm_bindgen.scan(label, names, files, Math.floor(Date.now() / 1000));
       self.postMessage({
         done: {
-          files: found.files, entries: found.entries, findings: found.findings, whole: found.whole,
+          files: found.files, closed: found.closed, findings: found.findings, whole: found.whole, ended: found.ended,
           squares: JSON.parse(found.squares()), report: text(found.write('html')),
         },
         lit: lit.splice(0),

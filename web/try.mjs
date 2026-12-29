@@ -182,10 +182,12 @@ try {
     await writeFile(file, 'Ciphers 3des-cbc\n');
     for (const closed of [inside, file]) await chmod(closed, 0);
     await page.drop(folder);
-    await page.says('a folder with closed parts is scanned', /^server: 3 files read, 2 with cryptography, \d+ findings$/);
+    await page.says('a folder with closed parts is scanned', /^server: 3 files, 2 could not be read, 2 with cryptography, \d+ findings$/);
     const said = await page.ask(`!document.getElementById('part').hidden
       && ['etc/private', 'etc/ssh/key'].every((name) => document.getElementById('report').shadowRoot.textContent.includes(name))`);
     check('and the closed parts are said', said === true, said);
+    await page.drop(file);
+    await page.says('a closed file is not called free of cryptography', /^key: 1 file, 1 could not be read$/);
     await chmod(inside, 0o700);
   }
 
@@ -216,6 +218,28 @@ try {
     check(`it does not take the room of the text, ${wide} pixels`, text > all * 0.45 && over <= 0, `${text} of ${all}, ${over} outside`);
   }
   await page.width(1200);
+
+  // Of one thing in many files the report lists a part of the places. The
+  // squares of the others say all the same that it has to change.
+  await page.choose(`choose(Array.from({ length: 1200 }, (_, at) => new File(['import hashlib\\nhashlib.md5(b"x")\\n'], at + '.py')));`);
+  await page.says('many files with the same thing are scanned', /^1,200 files: 1,200 files read, 1,200 with cryptography, 1 finding$/);
+  const black = await page.ask(`(() => {
+    const squares = document.getElementById('squares');
+    const { data } = squares.getContext('2d').getImageData(0, 0, squares.width, squares.height);
+    let black = 0;
+    for (let at = 0; at < data.length; at += 4) if (data[at] === 10 && data[at + 3] === 255) black += 1;
+    return black;
+  })()`);
+  check('and each of them has to change', black === 0, `${black} black pixels`);
+
+  // A result that is full ends the scan, and the page says that files are left.
+  await page.choose(`
+    const key = (at) => btoa('\\0\\0\\0\\x0bssh-ed25519\\0\\0\\0 ' + String(at).padStart(32, '0'));
+    const keys = Array.from({ length: 20001 }, (_, at) => 'ssh-ed25519 ' + key(at)).join('\\n');
+    choose([new File([keys], 'authorized_keys'), new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
+  await page.says('a result that is full ends the scan', /^2 files: 1 file read, 1 with cryptography/);
+  const full = await page.ask('document.getElementById("part").checkVisibility() && document.getElementById("part").textContent');
+  check('and the page says that files are left', /ended before the last file/.test(full), full);
 
   // The room beside the squares belongs to none of them.
   await page.choose(`choose(Array.from({ length: 60 }, (_, at) => new File(['ssl_protocols TLSv1;'], at + '.conf')));`);
