@@ -36,8 +36,9 @@ sha2 = "0.10"
 # SHA-1 is used for one thing: the fingerprint and key ID that the OpenPGP
 # format itself defines for version 4 keys. It protects nothing.
 sha1 = "0.10"
-# X.509 certificates, requests and revocation lists (parsing only, no
-# signature verification).
+# X.509 certificates, requests and revocation lists, parsing only. The one
+# signature that this tool tries, of a certificate on itself, is not tried
+# with this crate (src/readers/x509.rs).
 x509-parser = "0.18"
 # Bounded text matching for configuration files and source rules.
 regex = "1"

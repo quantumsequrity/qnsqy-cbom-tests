@@ -974,6 +974,8 @@ pub(crate) struct Libraries {
     /// Name and version of those that lack them, with the first version that
     /// does not
     pub(crate) lack: BTreeMap<String, String>,
+    /// The names of the others, of which nothing is known in any version
+    pub(crate) others: BTreeSet<String>,
 }
 
 /// A removed program cannot run in the final image. Material in a lower
@@ -991,6 +993,7 @@ pub(crate) fn libraries(inv: &Inventory) -> Libraries {
     let mut out = Libraries::default();
     // What a project asks for says nothing about the program with a setting.
     let there = |asset: &&Asset| !inactive(asset) && !packages::is_from_package(asset);
+    let mut known: BTreeSet<&str> = BTreeSet::new();
     for asset in inv.assets().filter(there) {
         let AssetKind::Library(library) = &asset.kind else {
             continue;
@@ -1009,9 +1012,14 @@ pub(crate) fn libraries(inv: &Inventory) -> Libraries {
                 out.lack
                     .insert(name, format!("{} {major}.{minor}", support.library));
             }
-            Standing::VersionNotKnown(_) | Standing::NotKnown => {}
+            Standing::VersionNotKnown(_) | Standing::NotKnown => {
+                out.others.insert(library.library.clone());
+                continue;
+            }
         }
+        known.insert(&library.library);
     }
+    out.others.retain(|name| !known.contains(name.as_str()));
     out
 }
 

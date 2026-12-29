@@ -2,16 +2,17 @@
 //! revocation lists.
 //!
 //! Names, validity, serial number and extensions are read with the
-//! `x509-parser` crate (parsing only: no signature is verified, and no trust
-//! decision is made). The algorithms are read with this tool's own reader,
-//! so that an algorithm the crate does not know is still reported by its
-//! identifier.
+//! `x509-parser` crate, for parsing only. The algorithms are read with this
+//! tool's own reader, so that an algorithm the crate does not know is still
+//! reported by its identifier. No trust decision is made: the one signature
+//! that is looked at is that of a certificate on itself, to find out whether
+//! its own RSA key has made it.
 
 use super::keys::{self, KeyFacts};
 use crate::knowledge::oids::{self, Meaning};
 use crate::model::{
     AlgorithmSpec, Asset, AssetKind, Basis, CertExtension, CertState, CertificateAsset, Family,
-    Fingerprint, Found, MaterialAsset, MaterialType, Occurrence, Related, RsaScheme,
+    Fingerprint, Found, HashAlg, MaterialAsset, MaterialType, Occurrence, Related, RsaScheme,
 };
 use crate::parse::ber::{self, tag, AlgorithmIdentifier};
 use crate::parse::{hex, prime, sha256_hex};
@@ -368,6 +369,29 @@ pub(crate) const SELF_SIGNED_BY: &str = "x509.selfSignedBy";
 /// The value when the signature was tried with the key.
 pub(crate) const BY_THE_SIGNATURE: &str = "signature";
 
+/// Whether these bytes are the DER of a digest (`DigestInfo` of RFC 8017,
+/// section 9.2) of this hash and nothing else: `SEQUENCE { SEQUENCE { OID,
+/// NULL }, OCTET STRING }`, the NULL also left out. Every length is short and
+/// has to fit. Whoever looks away from one of these points takes a number that
+/// somebody without the key has made.
+fn is_digest_info(bytes: &[u8], hash: HashAlg) -> bool {
+    let [0x30, whole, 0x30, first, rest @ ..] = bytes else {
+        return false;
+    };
+    let Some((algorithm, digest)) = rest.split_at_checked(usize::from(*first)) else {
+        return false;
+    };
+    let algorithm = algorithm.strip_suffix(&[0x05, 0]).unwrap_or(algorithm);
+    let ([0x06, long, oid @ ..], [0x04, size, digest @ ..]) = (algorithm, digest) else {
+        return false;
+    };
+    usize::from(*whole) == rest.len() + 2
+        && usize::from(*long) == oid.len()
+        && usize::from(*size) == digest.len()
+        && u32::from(*size) * 8 == hash.output_bits()
+        && ber::oid_to_string(oid).and_then(|oid| oids::hash(&oid)) == Some(hash)
+}
+
 /// Whether the key that a certificate carries has made the signature on it.
 /// The right RSA key turns a signature of PKCS #1 v1.5 into the block of RFC
 /// 8017, section 9.2: `00 01 FF ... FF 00` and the DER of the digest up to its
@@ -378,9 +402,13 @@ fn made_with_own_key(cert: &X509Certificate<'_>, signature: &AlgorithmSpec) -> O
     if signature.rsa_scheme != Some(RsaScheme::Pkcs1v15Signature) {
         return None;
     }
-    let PublicKey::RSA(key) = cert.public_key().parsed().ok()? else {
+    let hash = signature.digest?;
+    let key = match cert.public_key().parsed().ok()? {
+        PublicKey::RSA(key) => key,
+        // A key that was not read may be the one.
+        PublicKey::Unknown(_) => return None,
         // Such a signature is made with an RSA key, so with another one.
-        return Some(false);
+        _ => return Some(false),
     };
     let without_zeros = |number: &[u8]| -> Vec<u8> {
         number
@@ -406,10 +434,7 @@ fn made_with_own_key(cert: &X509Certificate<'_>, signature: &AlgorithmSpec) -> O
             .flatten()?
             .strip_prefix(&[0])
     });
-    Some(digest.is_some_and(|digest| {
-        ber::parse(digest, 4)
-            .is_some_and(|(whole, rest)| whole.is(tag::SEQUENCE) && rest.is_empty())
-    }))
+    Some(digest.is_some_and(|digest| is_digest_info(digest, hash)))
 }
 
 /// Add an X.509 certificate to the result. Returns its identifier, or
@@ -1337,6 +1362,58 @@ pub(super) mod tests {
         assert_eq!(said(MD5), ("true".to_string(), true));
         assert_eq!(said(SHA1), ("true".to_string(), true));
         assert_eq!(said(BY_ANOTHER), ("false".to_string(), false));
+        // The same key under an older name (2.5.8.1.1, X.509), which is not
+        // read: nothing is said of who has signed.
+        let mut der = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, SHA1).unwrap();
+        let rsa = [
+            0x30, 0x0d, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, 1,
+        ];
+        let at = der.windows(rsa.len()).position(|part| part == rsa).unwrap();
+        der.splice(at..at + rsa.len(), [0x30, 0x08, 6, 4, 0x55, 8, 1, 1]);
+        for length in [3, 6, at - 1] {
+            der[length] -= 5;
+        }
+        let mut found = Found::new();
+        let occurrence = Occurrence::at("c.der");
+        certificate(&der, "X.509 (DER)", "der", 0, 8, &occurrence, &mut found).unwrap();
+        for asset in &found.assets {
+            assert!(!asset.properties.contains_key(SELF_SIGNED_BY), "{asset:?}");
+            assert!(!asset.properties.contains_key("x509.selfSigned"));
+        }
+    }
+
+    #[test]
+    fn only_the_whole_digest_and_nothing_else_is_the_block_of_a_signature() {
+        let md5 = [
+            &[0x30, 0x20, 0x30, 0x0c, 0x06, 0x08][..],
+            &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x02, 0x05],
+            &[0x05, 0x00, 0x04, 0x10],
+            &[7; 16],
+        ]
+        .concat();
+        assert!(is_digest_info(&md5, HashAlg::Md5));
+        // Some programs leave the NULL out.
+        let mut short = md5.clone();
+        short.drain(14..16);
+        short[1] = 0x1e;
+        short[3] = 0x0a;
+        assert!(is_digest_info(&short, HashAlg::Md5));
+        // Another hash than the certificate names, a digest of another length,
+        // bytes after it, a length written in a longer way, and a sequence
+        // that is filled with anything, as somebody without the key makes it.
+        assert!(!is_digest_info(&md5, HashAlg::Sha1));
+        assert!(!is_digest_info(md5.get(..33).unwrap(), HashAlg::Md5));
+        assert!(!is_digest_info(&[&md5[..], &[0]].concat(), HashAlg::Md5));
+        let mut long = md5.clone();
+        long.splice(1..2, [0x81, 0x20]);
+        assert!(!is_digest_info(&long, HashAlg::Md5));
+        let mut filled = md5.clone();
+        filled[1] = 0x40;
+        filled.extend([9; 32]);
+        assert!(!is_digest_info(&filled, HashAlg::Md5));
+        for end in 0..md5.len() {
+            assert!(!is_digest_info(&md5[..end], HashAlg::Md5), "{end}");
+        }
     }
 
     #[test]

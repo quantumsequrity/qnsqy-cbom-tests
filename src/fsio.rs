@@ -32,6 +32,26 @@ pub fn is_away(meta: &Metadata) -> bool {
     marked_away(marks(meta))
 }
 
+/// The largest property list that iCloud Drive leaves in the place of a file.
+const MAX_LEFT_BY_ICLOUD: u64 = 4096;
+
+/// The name of the file that iCloud Drive has taken away, when this is what it
+/// left there. Up to macOS 13 that is a small property list, `.NAME.icloud`,
+/// and a copy of the folder has it too. Later systems mark the file itself
+/// ([`is_away`]).
+#[must_use]
+pub fn left_by_icloud(path: &Path, meta: &Metadata) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let taken = name.strip_prefix('.')?.strip_suffix(".icloud")?;
+    if taken.is_empty() || meta.len() > MAX_LEFT_BY_ICLOUD {
+        return None;
+    }
+    let (mut file, _) = open_regular(path).ok()??;
+    let mut start = [0; 8];
+    file.read_exact(&mut start).ok()?;
+    (start == *b"bplist00").then(|| taken.to_string())
+}
+
 /// The marks that the system keeps with a file. Linux has none that say where
 /// the content is.
 #[cfg(windows)]

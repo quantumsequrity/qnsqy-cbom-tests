@@ -19,7 +19,7 @@
 //!   SSH and OpenPGP keys live.
 
 use crate::error::{Error, Result};
-use crate::fsio::{is_away, AWAY};
+use crate::fsio::{is_away, left_by_icloud, AWAY};
 use crate::glob::IgnoreSet;
 use crate::limits::{hit, Limits};
 use crate::model::ScanFacts;
@@ -393,6 +393,23 @@ pub fn walk(
                 return Ok(());
             }
             files_seen += 1;
+            if let Some(taken) = left_by_icloud(&abs, &meta) {
+                if options
+                    .ignore
+                    .is_ignored(&join_rel(&named_dir, &taken), false)
+                {
+                    facts.ignored = facts.ignored.saturating_add(1);
+                } else {
+                    let shown = display_path(std::ffi::OsStr::new(&taken));
+                    facts.add_unreadable(
+                        &join_rel(&rel_dir, &shown),
+                        false,
+                        AWAY.to_string(),
+                        limits.max_unreadable_listed,
+                    );
+                }
+                continue;
+            }
             let entry = Entry {
                 abs,
                 rel,
@@ -459,6 +476,38 @@ mod tests {
         link("elsewhere", "a/b");
         let named = real_root(&real.join("a/b"), &looked_at);
         assert_eq!(named, Some(real.join("a/b")));
+    }
+
+    /// Up to macOS 13 iCloud Drive takes a file away and leaves a small
+    /// property list, `.NAME.icloud`. A copy of the folder has it too.
+    #[test]
+    fn a_file_that_icloud_has_taken_away_is_named() {
+        let dir = tree();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("b/.server.key.icloud"), b"bplist00\xd3\x01\x02").unwrap();
+        // Not one of them: a file of text, and one with no name.
+        std::fs::write(at("b/.notes.icloud"), b"my notes").unwrap();
+        std::fs::write(at("b/.icloud"), b"bplist00").unwrap();
+        let options = WalkOptions::default();
+        let (seen, facts) = collect(dir.path(), &options, &Limits::default());
+        assert!(
+            !seen.iter().any(|name| name.contains("server.key")),
+            "{seen:?}"
+        );
+        assert!(seen.contains(&"b/.notes.icloud".to_string()));
+        assert!(seen.contains(&"b/.icloud".to_string()));
+        assert_eq!(facts.unreadable_total, 1);
+        assert_eq!(facts.unreadable[0].path, "b/server.key");
+        assert_eq!(facts.unreadable[0].reason, AWAY);
+        // It is left out like the file itself.
+        let mut ignore = IgnoreSet::new();
+        ignore.add("*.key").unwrap();
+        let options = WalkOptions {
+            ignore,
+            ..WalkOptions::default()
+        };
+        let (_, facts) = collect(dir.path(), &options, &Limits::default());
+        assert_eq!((facts.unreadable_total, facts.ignored), (0, 1));
     }
 
     #[test]

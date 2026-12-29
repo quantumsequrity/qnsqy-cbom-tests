@@ -6,19 +6,30 @@ use super::html::esc;
 use super::tables::markdown_text;
 use crate::error::terminal;
 use crate::model::Inventory;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 /// The most lines about libraries in one report.
 const MAX_LIBRARIES: usize = 12;
+/// The most names of the other libraries.
+const MAX_OTHERS: usize = 8;
 
 const HEADING: &str = "Libraries and post-quantum cryptography";
 const NOTE: &str = "As the project of each library delivers it. Whether a program uses it is \
                     decided by the program and its settings.";
 
-/// Each library with a known standing: whether it has them, its name with the
-/// version, and what it has, or the version from which on it has them.
-fn rows(inv: &Inventory) -> Vec<(bool, String, String)> {
+/// What a report says of the libraries.
+struct Said {
+    /// Each library with a known standing: whether it has them, its name with
+    /// the version, and what it has, or the version from which on it has them
+    rows: Vec<(bool, String, String)>,
+    /// The names of the others
+    others: BTreeSet<String>,
+}
+
+fn said(inv: &Inventory) -> Said {
     let known = crate::plan::libraries(inv);
+    let others = known.others;
     let have = known
         .have
         .into_iter()
@@ -27,7 +38,27 @@ fn rows(inv: &Inventory) -> Vec<(bool, String, String)> {
         .lack
         .into_iter()
         .map(|(name, since)| (false, name, format!("from {since} on")));
-    have.chain(lack).collect()
+    let rows = have.chain(lack).collect();
+    Said { rows, others }
+}
+
+/// The sentence that names the other libraries, so that nobody takes the list
+/// for whole.
+fn beside(others: &BTreeSet<String>, shown: impl Fn(&str) -> String) -> Option<String> {
+    let mut names: Vec<String> = others
+        .iter()
+        .take(MAX_OTHERS)
+        .map(|name| shown(name))
+        .collect();
+    let last = match others.len().checked_sub(MAX_OTHERS) {
+        Some(more) if more > 0 => format!("{more} more"),
+        _ => names.pop()?,
+    };
+    let and = if names.is_empty() { "" } else { " and " };
+    Some(format!(
+        "Of the other libraries that were found nothing is said here: {}{and}{last}.",
+        names.join(", ")
+    ))
 }
 
 /// The lines beyond the ones that are shown.
@@ -37,7 +68,7 @@ fn more(rows: usize) -> Option<String> {
 
 /// The block of the plain report. Nothing where no standing is known.
 pub(super) fn text(out: &mut String, inv: &Inventory) {
-    let rows = rows(inv);
+    let Said { rows, others } = said(inv);
     if rows.is_empty() {
         return;
     }
@@ -49,6 +80,9 @@ pub(super) fn text(out: &mut String, inv: &Inventory) {
     if let Some(more) = more(rows.len()) {
         let _ = writeln!(out, "  {more}");
     }
+    if let Some(beside) = beside(&others, |name| terminal(name).to_string()) {
+        let _ = writeln!(out, "  {beside}");
+    }
     let _ = writeln!(out, "  {NOTE}");
 }
 
@@ -59,7 +93,7 @@ fn answer(has: bool, what: &str) -> String {
 
 /// The block in Markdown.
 pub(super) fn markdown(out: &mut String, inv: &Inventory) {
-    let rows = rows(inv);
+    let Said { rows, others } = said(inv);
     if rows.is_empty() {
         return;
     }
@@ -73,12 +107,15 @@ pub(super) fn markdown(out: &mut String, inv: &Inventory) {
     if let Some(more) = more(rows.len()) {
         let _ = writeln!(out, "\n{more}");
     }
+    if let Some(beside) = beside(&others, markdown_text) {
+        let _ = writeln!(out, "\n{beside}");
+    }
     let _ = writeln!(out, "\n{NOTE}");
 }
 
 /// The block of the web page.
 pub(super) fn html(out: &mut String, inv: &Inventory) {
-    let rows = rows(inv);
+    let Said { rows, others } = said(inv);
     if rows.is_empty() {
         return;
     }
@@ -95,9 +132,11 @@ pub(super) fn html(out: &mut String, inv: &Inventory) {
         );
     }
     let more = more(rows.len()).map_or(String::new(), |more| format!("{more} "));
+    let beside = beside(&others, |name| esc(name).to_string())
+        .map_or(String::new(), |beside| format!("{beside} "));
     let _ = writeln!(
         out,
-        "<tr><td colspan=\"2\" class=\"note\">{more}{NOTE}</td></tr>\n</table>"
+        "<tr><td colspan=\"2\" class=\"note\">{more}{beside}{NOTE}</td></tr>\n</table>"
     );
 }
 
@@ -158,6 +197,37 @@ mod tests {
         let page = crate::output::html::report(&inv, "2027-01-15T08:00:00Z");
         let row = "<tr><td>OpenSSL 3.0.13</td><td>no: from OpenSSL 3.5 on</td></tr>";
         assert!(page.contains(row), "{page}");
+    }
+
+    #[test]
+    fn the_libraries_of_which_nothing_is_said_are_named() {
+        let mut all = FOUR.to_vec();
+        all.extend([("GnuTLS", Some("3.8.3")), ("GnuTLS", Some("3.7.9"))]);
+        let inv = with(&all);
+        let words =
+            "Of the other libraries that were found nothing is said here: GnuTLS, NSS and libmd.";
+        let text = crate::output::text::report(&inv);
+        assert!(text.contains(&format!("\n  {words}\n")), "{text}");
+        let page = crate::output::tables::markdown(&inv);
+        assert!(page.contains(&format!("\n{words}\n")), "{page}");
+        let page = crate::output::html::report(&inv, "2027-01-15T08:00:00Z");
+        assert!(page.contains(words), "{page}");
+        // One that is known in one version is not among them.
+        let inv = with(&[("OpenSSL", Some("3.0.13")), ("OpenSSL", None)]);
+        let text = crate::output::text::report(&inv);
+        assert!(!text.contains("other libraries that were found"), "{text}");
+        // Many names, and a name that would write into the page.
+        let names: Vec<String> = (0..12).map(|at| format!("lib<b>{at:02}|\n")).collect();
+        let mut many: Vec<(&str, Option<&str>)> =
+            names.iter().map(|name| (name.as_str(), None)).collect();
+        many.push(("OpenSSL", Some("3.5.10")));
+        let inv = with(&many);
+        let text = crate::output::text::report(&inv);
+        assert!(text.contains(" and 4 more.\n"), "{text}");
+        assert!(!text.contains("<b>00|\n"));
+        let page = crate::output::html::report(&inv, "2027-01-15T08:00:00Z");
+        assert!(page.contains("lib&lt;b&gt;00|"), "{page}");
+        assert!(!page.contains("lib<b>"), "{page}");
     }
 
     #[test]

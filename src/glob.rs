@@ -12,9 +12,8 @@
 //!   `certs/*.pem`). A leading `/` or `./` is allowed and means the same.
 //! - A pattern that ends with `/` matches folders only.
 //! - A line that is empty or starts with `#` is a comment.
-//! - `\` takes the next character literally. Before a letter or a digit it is
-//!   an error: there it stands for a path of Windows, and such a pattern would
-//!   match nothing without a word about it.
+//! - `\` takes the next character literally. It never stands between folders:
+//!   [`with_slashes`] finds a pattern that was written like that.
 //!
 //! There is no negation (`!pattern`): a tool whose job is an inventory
 //! should not have rules that are easy to get wrong in the direction of
@@ -59,8 +58,7 @@ impl IgnoreSet {
     ///
     /// # Errors
     ///
-    /// When the pattern is malformed (an unclosed `[`, a trailing `\`, a path
-    /// with `\` between its folders).
+    /// When the pattern is malformed (an unclosed `[`, a trailing `\`).
     pub fn add(&mut self, pattern: &str) -> Result<()> {
         let trimmed = pattern.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -126,6 +124,23 @@ impl IgnoreSet {
 }
 
 /// Append the regular expression for a pattern body.
+/// The pattern with `/` between its folders, when it has `\` there as Windows
+/// writes a path. Before a letter, a digit, `.` or `_` a `\` has no other use.
+/// In a pattern with a set, `[`, it is not looked for.
+#[must_use]
+pub fn with_slashes(pattern: &str) -> Option<String> {
+    let mut chars = pattern.chars();
+    let mut is_path = false;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            is_path |= chars
+                .next()
+                .is_some_and(|next| next.is_alphanumeric() || matches!(next, '.' | '_'));
+        }
+    }
+    (is_path && !pattern.contains('[')).then(|| pattern.replace('\\', "/"))
+}
+
 fn translate(body: &str, re: &mut String) -> std::result::Result<(), &'static str> {
     let chars: Vec<char> = body.chars().collect();
     let mut i = 0usize;
@@ -193,11 +208,6 @@ fn translate(body: &str, re: &mut String) -> std::result::Result<(), &'static st
                 i = j;
             }
             '\\' => match chars.get(i + 1) {
-                Some(next) if next.is_alphanumeric() => {
-                    return Err(
-                        "'\\' does not stand between folders here; write '/' between folders",
-                    );
-                }
                 Some(&next) => {
                     re.push_str(&regex::escape(&next.to_string()));
                     i += 1;
@@ -234,19 +244,29 @@ mod tests {
         assert!(!rules.is_ignored("\\", false));
     }
 
-    /// `reg\nginx.conf` is a path as Windows shows it. Taken as an escaped
-    /// letter the pattern would match nothing, and nobody would know.
+    /// `reg\nginx.conf` is a path as Windows shows it. Here the pattern has
+    /// always meant `regnginx.conf`, and that stays: but it is said.
     #[test]
-    fn a_backslash_before_a_letter_is_an_error_that_says_what_to_write() {
+    fn a_backslash_between_folders_is_taken_as_ever_and_said() {
         let mut s = IgnoreSet::new();
-        for pattern in [r"reg\nginx.conf", r"C\1", r"a\b\c.pem", r"reg\été.conf"] {
-            let why = s.add(pattern).unwrap_err().to_string();
-            assert!(why.contains("write '/' between folders"), "{why}");
-        }
-        assert!(s.is_empty());
-        for pattern in [r"a\*b", r"\[id\]", r"a\ b", r"\\"] {
+        for (pattern, better) in [
+            (r"reg\nginx.conf", Some("reg/nginx.conf")),
+            (r"C\1", Some("C/1")),
+            (r"a\b\c.pem", Some("a/b/c.pem")),
+            (r"home\.ssh", Some("home/.ssh")),
+            (r"reg\été.conf", Some("reg/été.conf")),
+            (r"certs\sub\*.pem", Some("certs/sub/*.pem")),
+            (r"a\*b", None),
+            (r"\[id\]", None),
+            (r"a\ b", None),
+            (r"\\", None),
+            (r"a\\b", None),
+            ("a/b", None),
+        ] {
             s.add(pattern).unwrap();
+            assert_eq!(with_slashes(pattern).as_deref(), better, "{pattern}");
         }
+        assert!(s.is_ignored("regnginx.conf", false));
         assert!(s.is_ignored("a*b", false) && !s.is_ignored("axb", false));
     }
 

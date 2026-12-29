@@ -109,7 +109,8 @@ from_release() { # sets archive and sum
   fi
   fetch "$releases/SHA256SUMS" "$list"
   fetch "$releases/SHA256SUMS.asc" "$list.asc"
-  mkdir -m 700 "$keys"
+  # Only for this user. Git Bash refuses to change a folder to that later.
+  (umask 077 && mkdir "$keys")
   GNUPGHOME="$keys" gpg --batch --quiet --import "$own/SIGNING-KEY.asc" 2> /dev/null || refuse "SIGNING-KEY.asc could not be read"
   said="$(GNUPGHOME="$keys" gpg --batch --status-fd 1 --verify "$list.asc" "$list" 2> /dev/null || true)"
   grep -q "^\[GNUPG:\] VALIDSIG .*$key" <<< "$said" || refuse "the list of sums of version $version is not signed by our key"

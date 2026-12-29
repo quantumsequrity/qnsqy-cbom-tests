@@ -60,9 +60,40 @@ pub fn are_of_the_server(settings: &Asset) -> bool {
 /// file with many is a list of authorities.
 const MOST_IN_ONE_FILE: usize = 16;
 
-/// What the files of a scan hold: the assets of one kind by place, in the
-/// order in which they stand in the file.
-type Held<'a> = BTreeMap<&'a str, BTreeSet<(Option<u32>, Option<u64>, &'a str)>>;
+/// The assets of one kind in one file, in the order in which they stand there.
+type InFile<'a> = BTreeSet<(Option<u32>, Option<u64>, &'a str)>;
+
+/// What the files of a scan hold: the assets of one kind by place.
+#[derive(Default)]
+struct Held<'a> {
+    files: BTreeMap<&'a str, InFile<'a>>,
+    /// The places by their names in small letters, without those of which two
+    /// differ in large and small letters only
+    small: BTreeMap<String, Option<&'a str>>,
+}
+
+impl<'a> Held<'a> {
+    fn add(&mut self, place: &'a str, one: (Option<u32>, Option<u64>, &'a str)) {
+        if !self.files.contains_key(place) {
+            self.small
+                .entry(place.to_ascii_lowercase())
+                .and_modify(|other| *other = None)
+                .or_insert(Some(place));
+        }
+        self.files.entry(place).or_default().insert(one);
+    }
+
+    /// The file at a place. Windows takes large and small letters for the
+    /// same: with `any_letters` a file that differs only in them is meant too.
+    fn at(&self, place: &str, any_letters: bool) -> Option<(&'a str, &InFile<'a>)> {
+        let exact = self.files.get_key_value(place);
+        let (name, file) = exact.or_else(|| {
+            let name = any_letters.then(|| self.small.get(&place.to_ascii_lowercase()))??;
+            self.files.get_key_value((*name)?)
+        })?;
+        Some((*name, file))
+    }
+}
 
 /// Link the settings. Returns the number of links made.
 pub(super) fn link(inv: &mut Inventory) -> usize {
@@ -73,8 +104,8 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
     if naming.is_empty() {
         return 0;
     }
-    let mut certificates: Held<'_> = BTreeMap::new();
-    let mut keys: Held<'_> = BTreeMap::new();
+    let mut certificates = Held::default();
+    let mut keys = Held::default();
     for asset in inv.assets() {
         let held = match &asset.kind {
             AssetKind::Certificate(_) => &mut certificates,
@@ -82,14 +113,15 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
             _ => continue,
         };
         for place in &asset.occurrences {
-            held.entry(&place.location).or_default().insert((
-                place.line,
-                place.offset,
-                &asset.bom_ref,
-            ));
+            held.add(&place.location, (place.line, place.offset, &asset.bom_ref));
         }
     }
-    let roots = &inv.scan.roots;
+    let roots: Vec<Root> = inv
+        .scan
+        .roots
+        .iter()
+        .map(|root| Root::named(root))
+        .collect();
     let mut links: Vec<(String, &'static str, String)> = Vec::new();
     let mut not_linked: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for asset in naming {
@@ -101,7 +133,7 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
         for file in &asset.names_files {
             let candidates: BTreeSet<String> = places
                 .iter()
-                .flat_map(|location| meant(&file.path, location, roots))
+                .flat_map(|location| meant(&file.path, location, &roots))
                 .collect();
             let mut why_not = |why: &str| {
                 let list = not_linked.entry(asset.bom_ref.clone()).or_default();
@@ -115,10 +147,16 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
                 Holds::PrivateKey => &[(&keys, PRIVATE_KEY)],
                 Holds::Both => &[(&certificates, CERTIFICATE), (&keys, PRIVATE_KEY)],
             };
+            let with_drive = behind_drive(&file.path.replace('\\', "/")).is_some();
             for (held, role) in wanted {
-                let mut found = candidates
+                let found: BTreeMap<&str, &InFile<'_>> = candidates
                     .iter()
-                    .filter_map(|candidate| held.get(candidate.as_str()));
+                    .filter_map(|candidate| {
+                        let on_windows = cfg!(windows) && !candidate.contains("!/");
+                        held.at(candidate, with_drive || on_windows)
+                    })
+                    .collect();
+                let mut found = found.into_values();
                 match (found.next(), found.next()) {
                     (Some(one), None) if one.len() <= MOST_IN_ONE_FILE => {
                         for (_, _, to) in one {
@@ -167,9 +205,48 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
     count
 }
 
+/// A root of the scan.
+struct Root {
+    /// As the places in the report name it
+    name: String,
+    /// On Windows its whole path, elsewhere its name
+    whole: String,
+}
+
+impl Root {
+    /// On Windows the whole paths in settings have a drive, so of a root that
+    /// was named from the current folder it has to be known too. Elsewhere it
+    /// stays with the name: the same files, scanned in another place, give the
+    /// same links.
+    fn named(name: &str) -> Self {
+        let is_whole = behind_drive(&format!("{name}/")).is_some() || name.starts_with("//");
+        let whole = if cfg!(windows) && !is_whole {
+            std::path::absolute(name).ok()
+        } else {
+            None
+        };
+        let whole = whole.map_or_else(
+            || name.to_string(),
+            |whole| {
+                let whole = whole.to_string_lossy().replace('\\', "/");
+                whole.trim_end_matches('/').to_string()
+            },
+        );
+        Self {
+            name: name.to_string(),
+            whole,
+        }
+    }
+
+    /// Whether it is known on which drive or share it lies.
+    fn is_placed(&self) -> bool {
+        self.whole.starts_with("//") || behind_drive(&format!("{}/", self.whole)).is_some()
+    }
+}
+
 /// The places in a scan that a path can mean which stands in the file at
 /// `location`.
-fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
+fn meant(path: &str, location: &str, roots: &[Root]) -> Vec<String> {
     let path = path.replace('\\', "/");
     let inside = location.contains("!/");
     // The path from the top of what was scanned. In a copy of a drive of
@@ -177,10 +254,7 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
     // was copied, it is taken for that of the system.
     let (is_whole, top) = match behind_drive(&path) {
         Some((drive, rest)) => {
-            let known = !inside
-                && roots
-                    .iter()
-                    .any(|root| behind_drive(&format!("{root}/")).is_some());
+            let known = !inside && roots.iter().any(Root::is_placed);
             let of_system = drive.eq_ignore_ascii_case(&b'c');
             (true, (of_system && !known).then_some(rest))
         }
@@ -196,10 +270,10 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
                 .filter(|_| roots.len() > 1)
                 .filter(|root| {
                     location
-                        .strip_prefix(root.as_str())
+                        .strip_prefix(root.name.as_str())
                         .is_some_and(|rest| rest.starts_with('/'))
                 })
-                .map(|root| root.len() + 1)
+                .map(|root| root.name.len() + 1)
                 .max()
                 .unwrap_or(0);
             location.split_at(root)
@@ -218,13 +292,14 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
         if !inside {
             // A root can itself be a whole path of this computer.
             if let [root] = roots {
-                if let Some(rest) = below(&path, root, root.trim_end_matches('/')) {
+                let whole = root.whole.as_str();
+                if let Some(rest) = below(&path, whole, whole.trim_end_matches('/')) {
                     add("", "", rest);
                 }
             } else {
                 for root in roots {
-                    if let Some(rest) = below(&path, root, root) {
-                        add(&format!("{root}/"), "", rest);
+                    if let Some(rest) = below(&path, &root.whole, &root.whole) {
+                        add(&format!("{}/", root.name), "", rest);
                     }
                 }
             }
@@ -279,12 +354,45 @@ mod tests {
     use super::*;
 
     fn places(path: &str, location: &str, roots: &[&str]) -> BTreeSet<String> {
-        let roots: Vec<String> = roots.iter().map(|root| (*root).to_string()).collect();
+        let roots: Vec<Root> = roots
+            .iter()
+            .map(|root| Root {
+                name: (*root).to_string(),
+                whole: (*root).to_string(),
+            })
+            .collect();
         meant(path, location, &roots).into_iter().collect()
+    }
+
+    /// The same for one root, with its whole path on the disk.
+    fn on_disk(path: &str, location: &str, name: &str, whole: &str) -> BTreeSet<String> {
+        let root = Root {
+            name: name.to_string(),
+            whole: whole.to_string(),
+        };
+        meant(path, location, &[root]).into_iter().collect()
     }
 
     fn set(all: &[&str]) -> BTreeSet<String> {
         all.iter().map(|one| (*one).to_string()).collect()
+    }
+
+    #[test]
+    fn a_path_with_a_drive_is_found_in_any_letters() {
+        let link = |named: &str, there: &[&str]| {
+            let named = [(Holds::Certificate, named)];
+            said(&scanned_from("C:", &named, there, &[])).0
+        };
+        let linked = |number: &str| vec![format!("certificate: crypto/certificate/{number}")];
+        assert_eq!(link("C:/ssl/Site.crt", &["ssl/site.crt"]), linked("000"));
+        // The exact name counts first, and of two others none.
+        let two = &["ssl/site.crt", "ssl/Site.crt"];
+        assert_eq!(link("C:/ssl/Site.crt", two), linked("001"));
+        let two = &["ssl/site.crt", "ssl/SITE.crt"];
+        assert!(link("C:/ssl/Site.crt", two).is_empty());
+        // Without a drive it is a system with two names, but on Windows itself.
+        let other = link("/ssl/Site.crt", &["ssl/site.crt"]);
+        assert_eq!(other.is_empty(), !cfg!(windows));
     }
 
     #[test]
@@ -393,6 +501,26 @@ mod tests {
             ),
             set(&["C:/ssl/a.crt"])
         );
+        // A share, or a folder that was named from the current one: the drive
+        // of the path is not what was scanned.
+        for (name, whole) in [
+            ("//server/share", "//server/share"),
+            (".", "D:/work"),
+            (".", "C:/nginx"),
+        ] {
+            assert_eq!(
+                on_disk("C:/ssl/a.crt", "conf/nginx.conf", name, whole),
+                set(&[])
+            );
+        }
+        assert_eq!(
+            on_disk("c:/nginx/ssl/a.crt", "conf/nginx.conf", ".", "C:/nginx"),
+            set(&["ssl/a.crt"])
+        );
+        assert_eq!(
+            on_disk("C:/ssl/a.crt", "disk.vhd!/x.conf", ".", "C:/images"),
+            set(&["disk.vhd!/ssl/a.crt"])
+        );
         // A name with a colon is no drive.
         assert_eq!(places("ab:/a.crt", "x.conf", &["."]), set(&["ab:/a.crt"]));
     }
@@ -400,6 +528,15 @@ mod tests {
     /// The settings of an nginx with the paths of its certificate and key, and
     /// a certificate and a key at places of the scan.
     fn scanned(named: &[(Holds, &str)], certificates: &[&str], keys: &[&str]) -> Inventory {
+        scanned_from("rootfs", named, certificates, keys)
+    }
+
+    fn scanned_from(
+        root: &str,
+        named: &[(Holds, &str)],
+        certificates: &[&str],
+        keys: &[&str],
+    ) -> Inventory {
         use crate::model::{
             Basis, Found, MaterialAsset, NamedFile, Occurrence, ProtocolAsset, ProtocolType,
         };
@@ -438,7 +575,7 @@ mod tests {
             ));
         }
         let mut inv = Inventory::new(100);
-        inv.scan.roots = vec!["rootfs".to_string()];
+        inv.scan.roots = vec![root.to_string()];
         inv.absorb(found);
         inv.finish();
         link(&mut inv);

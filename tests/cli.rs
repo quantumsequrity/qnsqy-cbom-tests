@@ -1048,25 +1048,30 @@ fn an_older_result_is_not_scanned_under_a_name_typed_in_other_letters() {
 }
 
 /// A path as Windows shows it: there it is the way to write it on the command
-/// line. Elsewhere it is an error with the right way in it, never a pattern
-/// that matches nothing without a word.
+/// line. Elsewhere, and in an ignore file, the pattern means what it has always
+/// meant, and the right way is said.
 #[test]
-fn a_path_with_backslashes_as_a_pattern_works_or_is_refused() {
+fn a_path_with_backslashes_as_a_pattern_works_or_is_said() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("tree");
     tree(&root);
     let report = dir.path().join("report.json");
     let (root, to) = (root.to_str().unwrap(), report.to_str().unwrap());
-    let result = run(&["scan", root, "-q", "-o", to, "--ignore", r"etc\nginx.conf"]);
+    let words = "write etc/nginx.conf";
+    let result = run(&["scan", root, "-o", to, "--ignore", r"etc\nginx.conf"]);
     let says = text(&result.stderr);
-    if cfg!(windows) {
-        assert_eq!(code(&result), 0, "{says}");
-        assert_eq!(files_examined(&report), "2");
-    } else {
-        assert_eq!(code(&result), 2, "{says}");
-        assert!(says.contains("write '/' between folders"), "{says}");
-        assert!(!report.exists());
-    }
+    assert_eq!(code(&result), 0, "{says}");
+    assert_eq!(says.contains(words), !cfg!(windows), "{says}");
+    let left = if cfg!(windows) { "2" } else { "3" };
+    assert_eq!(files_examined(&report), left);
+    // In the file it is the same on every system.
+    std::fs::write(Path::new(root).join(".cbomignore"), "etc\\nginx.conf\n").unwrap();
+    let result = run(&["scan", root, "-o", to, "--force"]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), 0, "{says}");
+    assert!(says.contains(words), "{says}");
+    let result = run(&["scan", root, "-o", to, "--force", "--quiet"]);
+    assert_eq!(text(&result.stderr), "");
 }
 
 /// `NUL` is where Windows throws a result away, as `/dev/null` is elsewhere.
