@@ -35,6 +35,8 @@ A server for AI agents (MCP) is built in. The agent can scan a folder, explain t
 }
 ```
 
+On Windows an agent may not find `npx`, since it is a script there. Write `"command": "cmd"`, and let the arguments begin with `"/c", "npx"`.
+
 [How to add it to your agent, and what the agent learns](https://github.com/quantumsequrity/qnsqy-cbom/blob/main/docs/AI-AGENTS.md)
 
 ## What is in the packages

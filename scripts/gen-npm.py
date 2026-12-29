@@ -16,8 +16,11 @@ installs it.
 Nothing is published here. When it is done, the packages with the programs go
 first and `main` last, since it asks for them:
 
-  npm publish <new folder>/linux-x64      (and each other folder)
-  npm publish <new folder>/main
+  cd <new folder>/linux-x64 && npm publish      (and each other folder)
+  cd <new folder>/main && npm publish
+
+From inside each folder: npm takes a short path such as npm/main for the name
+of a repository on GitHub.
 
 Needs Python 3 and nothing else.
 """

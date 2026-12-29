@@ -166,7 +166,7 @@ sudo apt install ./qnsqy-cbom_VERSION_amd64.deb      # Debian, Ubuntu
 sudo dnf install ./qnsqy-cbom-VERSION-1.x86_64.rpm   # Fedora, Red Hat Enterprise Linux
 ```
 
-**An image of your own,** in the folder of the unpacked archive, which holds a [`Containerfile`](packaging/Containerfile):
+**An image of your own,** in the folder of the unpacked archive for Linux, which holds a [`Containerfile`](packaging/Containerfile):
 
 ```sh
 podman build -t qnsqy-cbom .

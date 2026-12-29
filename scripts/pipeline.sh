@@ -37,6 +37,28 @@ set -euo pipefail
 fail() { echo "pipeline.sh: $*" >&2; exit 2; }
 refuse() { echo "pipeline.sh: $*" >&2; exit 5; }
 
+# The folder of this run, which is removed at its end. It is made here and
+# never taken from a variable of the pipeline.
+folder=
+own_folder() {
+  [ -n "$folder" ] || folder="$(mktemp -d)"
+  trap 'rm -rf -- "${folder:?}"' EXIT
+}
+
+# The scanned code can hold a link with the name of a result. It does not
+# choose which file is replaced.
+no_link() { # <file that is written>
+  local path="${1#"$PWD"/}"
+  while [ -n "$path" ]; do
+    [ ! -L "$path" ] || refuse "$path is a link: name another file for this result"
+    case "$path" in
+      /*) return ;;
+      */*) path="${path%/*}" ;;
+      *) return ;;
+    esac
+  done
+}
+
 fetch() { # <address or path> <file>
   case "$1" in
     https://*)
@@ -67,7 +89,7 @@ system_of() {
     Linux-i686 | Linux-i586) echo linux-i686.tar.gz ;;
     Darwin-arm64) echo macos-aarch64.tar.gz ;;
     Darwin-x86_64) echo macos-x86_64.tar.gz ;;
-    MINGW*-x86_64 | MSYS*-x86_64) echo windows-x86_64.zip ;;
+    *_NT-*-x86_64 | *_NT-*-aarch64) echo windows-x86_64.zip ;;
     *) fail "there is no program for $(uname -s) on $(uname -m)" ;;
   esac
 }
@@ -104,8 +126,7 @@ program="${CBOM_PROGRAM:-}"
 if [ -z "$program" ]; then
   archive="${CBOM_ARCHIVE:-}"
   sum="${CBOM_SHA256:-}"
-  folder="$(mktemp -d)"
-  trap 'rm -rf -- "${folder:?}"' EXIT
+  own_folder
   if [ -z "$archive" ]; then
     [ -z "$sum" ] || fail "CBOM_SHA256 is set, and CBOM_ARCHIVE is not: set both, or none"
     from_release
@@ -122,7 +143,13 @@ if [ -z "$program" ]; then
   mkdir "$folder/tool"
   case "$archive" in
     *.zip)
-      unzip -q "$folder/archive" -d "$folder/unpacked"
+      mkdir "$folder/unpacked"
+      # Git Bash has no unzip. The tar of Windows itself reads a zip.
+      if command -v unzip > /dev/null; then
+        unzip -q "$folder/archive" -d "$folder/unpacked"
+      else
+        "${SYSTEMROOT:-C:/Windows}/System32/tar.exe" -xf "$folder/archive" -C "$folder/unpacked"
+      fi
       mv "$folder/unpacked"/*/* "$folder/tool/"
       program="$folder/tool/qnsqy-cbom.exe" ;;
     *)
@@ -132,13 +159,15 @@ if [ -z "$program" ]; then
 fi
 [ -x "$program" ] || fail "$program is no program"
 
+for file in "${CBOM_OUTPUT:-cbom.cdx.json}" "${CBOM_SARIF:-}" "${CBOM_HTML:-}" "${CBOM_SUMMARY:-}"; do
+  no_link "$file"
+done
 arguments=(scan --quiet --force --output "${CBOM_OUTPUT:-cbom.cdx.json}" --format "${CBOM_FORMAT:-cyclonedx}")
 [ -z "${CBOM_SARIF:-}" ] || arguments+=(--write "sarif=$CBOM_SARIF")
 [ -z "${CBOM_HTML:-}" ] || arguments+=(--write "html=$CBOM_HTML")
 report=
 if [ -n "${CBOM_SUMMARY:-}" ]; then
-  folder="${folder:-$(mktemp -d)}"
-  trap 'rm -rf -- "${folder:?}"' EXIT
+  own_folder
   report="$folder/report.md"
   arguments+=(--write "markdown=$report")
 fi

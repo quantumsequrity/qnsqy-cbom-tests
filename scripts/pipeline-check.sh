@@ -41,6 +41,21 @@ ok "an archive with another sum is refused" "$(is "$(run CBOM_ARCHIVE="$work/arc
 [ ! -e cbom.cdx.json ]; ok "nothing of a refused archive has run" $?
 ok "no sum, no run" "$(is "$(run CBOM_ARCHIVE="$work/archive.tar.gz")" 2)"
 ok "an address without https is refused" "$(is "$(run CBOM_ARCHIVE=http://example.invalid/x.tar.gz CBOM_SHA256="$sum")" 2)"
+# On Windows the archive is a zip, and Git Bash has no unzip. The tar of Windows
+# reads it: here a small script stands in its place.
+mkdir -p "$work/windows/System32" "$work/without-unzip"
+cp "$program" "$work/qnsqy-cbom-x/qnsqy-cbom.exe"
+(cd "$work" && python3 -m zipfile -c archive.zip qnsqy-cbom-x)
+printf '%s\n' '#!/bin/sh' '[ "$1 $3" = "-xf -C" ] && python3 -m zipfile -e "$2" "$4" && chmod +x "$4"/*/*.exe' > "$work/windows/System32/tar.exe"
+chmod +x "$work/windows/System32/tar.exe"
+for tool in bash cat chmod cp cut dirname env grep head mkdir mktemp mv python3 rm sed sh sha256sum uname wc; do
+  ln -s "$(command -v "$tool")" "$work/without-unzip/$tool"
+done
+rm -f cbom.cdx.json
+ok "a zip is unpacked without unzip" "$(is "$(run PATH="$work/without-unzip" SYSTEMROOT="$work/windows" \
+  CBOM_ARCHIVE="$work/archive.zip" CBOM_SHA256="$(sha256sum < "$work/archive.zip" | cut -d' ' -f1)")" 0)"
+[ -s cbom.cdx.json ]; ok "and its program scans" $?
+
 # A release by its version: the list of sums has to be signed by the key that
 # lies beside the script, and the archive has to be on that list.
 case "$(uname -s)-$(uname -m)" in
@@ -127,6 +142,27 @@ ok "a scan with a summary" "$(is "$(run CBOM_PROGRAM="$program" CBOM_SUMMARY="$w
 grep -q '^# Cryptography inventory' "$work/summary.md"; ok "the summary holds the report" $?
 ok "a summary that is too long is cut" "$(is "$(run CBOM_PROGRAM="$program" CBOM_SUMMARY="$work/short.md" CBOM_SUMMARY_BYTES=700)" 0)"
 [ "$(wc -c < "$work/short.md")" -le 900 ] && grep -q 'The report goes on in the CBOM' "$work/short.md"; ok "and says so" $?
+# A variable that the pipeline has for itself.
+mkdir kept
+echo precious > kept/work.txt
+ok "a variable named folder does no harm" "$(is "$(run folder=kept CBOM_PROGRAM="$program" CBOM_SUMMARY="$work/summary.md")" 0)"
+[ -f kept/work.txt ]; ok "the folder that it names is still there" $?
+# The scanned code can hold a link with the name of a result. It does not
+# choose which file is replaced.
+echo mine > "$work/mine"
+rm -f cbom.cdx.json
+ln -s "$work/mine" cbom.cdx.json
+ok "a result is not written through a link" "$(is "$(run CBOM_PROGRAM="$program")" 5)"
+ok "and it says which one" "$(says 'cbom.cdx.json is a link')"
+rm cbom.cdx.json
+ln -s "$work" elsewhere
+for place in elsewhere/mine ./elsewhere/mine "$PWD/elsewhere/mine"; do
+  ok "nor through a folder that is a link: $place" "$(is "$(run CBOM_PROGRAM="$program" CBOM_SARIF="$place")" 5)"
+done
+ok "nor a report for people" "$(is "$(run CBOM_PROGRAM="$program" CBOM_HTML=elsewhere/mine)" 5)"
+ok "nor the summary" "$(is "$(run CBOM_PROGRAM="$program" CBOM_SUMMARY=elsewhere/mine)" 5)"
+[ "$(cat "$work/mine")" = mine ]; ok "the file behind the links is as it was" $?
+rm elsewhere
 ok "--fail-on ends with 1" "$(is "$(run CBOM_PROGRAM="$program" CBOM_FAIL_ON=medium)" 1)"
 cp cbom.cdx.json baseline.json
 ok "what an earlier list has does not count" "$(is "$(run CBOM_PROGRAM="$program" CBOM_FAIL_ON=low \
