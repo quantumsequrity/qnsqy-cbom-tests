@@ -1,5 +1,6 @@
 // The scan runs here, beside the page, so that the page can be used meanwhile.
-import start, { scan, version } from './pkg/qnsqy_cbom_web.js';
+// page.js makes a worker of pkg/qnsqy_cbom_web.js and this file together, and
+// its first message brings the compiled scanner. Nothing is loaded from here.
 
 let found = null;
 let lit = [];
@@ -14,17 +15,23 @@ self.filesRead = (count) => {
 };
 self.fileHolds = (number, path) => { lit.push([number, path]); };
 
-const ready = start();
-ready.then(() => self.postMessage({ ready: version() }), () => self.postMessage({ unusable: true }));
-
-self.onmessage = async ({ data }) => {
+async function begin(module) {
   try {
-    await ready;
+    await wasm_bindgen({ module_or_path: module });
+    self.postMessage({ ready: wasm_bindgen.version() });
+  } catch {
+    self.postMessage({ unusable: true });
+  }
+}
+
+self.onmessage = ({ data }) => {
+  if (data.module) { begin(data.module); return; }
+  try {
     if (data.scan) {
       const { label, names, files } = data.scan;
       lit = [];
       if (found) { found.free(); found = null; }
-      found = scan(label, names, files, Math.floor(Date.now() / 1000));
+      found = wasm_bindgen.scan(label, names, files, Math.floor(Date.now() / 1000));
       self.postMessage({
         done: {
           files: found.files, entries: found.entries, findings: found.findings, whole: found.whole,

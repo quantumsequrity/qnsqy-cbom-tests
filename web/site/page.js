@@ -7,30 +7,84 @@ const what = at('what');
 
 let worker;
 let label = '';
+let choice = 0; // the number of the last choice of the visitor
 let waiting = null; // a scan that was asked for before the scanner was there
+let loading = true;
 let ready = false;
 let busy = false;
+let broken = false; // the scanner could not start
 const map = { count: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0 };
 
-function begin() {
+// All that the page needs is loaded once. From then on a second policy refuses
+// every further request, and the page works on when the network is gone. The
+// examples: a title, and the file in the folder examples.
+const EXAMPLES = {
+  image: ['shop-image.tar', 'shop-image.tar'],
+  nginx: ['nginx.conf', 'nginx.conf'],
+  ssh: ['sshd_config', 'etc/ssh/sshd_config'],
+};
+const loaded = load();
+async function load() {
+  const get = async (path) => {
+    const answer = await fetch(path);
+    if (!answer.ok) throw new Error(path);
+    return answer;
+  };
+  const compiled = 'pkg/qnsqy_cbom_web_bg.wasm';
+  const [made, ours, module, examples] = await Promise.all([
+    get('pkg/qnsqy_cbom_web.js').then((answer) => answer.text()),
+    get('worker.js').then((answer) => answer.text()),
+    WebAssembly.compileStreaming(get(compiled))
+      .catch(async () => WebAssembly.compile(await (await get(compiled)).arrayBuffer())),
+    Promise.all(Object.entries(EXAMPLES).map(async ([name, [, path]]) => [name, await (await get(`examples/${path}`)).blob()])),
+    document.fonts.load('20px "Departure Mono"').catch(() => {}),
+  ]);
+  const lock = document.createElement('meta');
+  lock.httpEquiv = 'Content-Security-Policy';
+  lock.content = "default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'";
+  document.head.append(lock);
+  loading = false;
+  return {
+    code: URL.createObjectURL(new Blob([made, '\n', ours], { type: 'text/javascript' })),
+    module,
+    examples: Object.fromEntries(examples),
+  };
+}
+
+async function begin() {
   ready = false;
-  worker = new Worker('worker.js', { type: 'module' });
-  worker.onmessage = ({ data }) => heard(data);
-  worker.onerror = () => (ready ? failed('') : unusable());
+  worker = null;
+  try {
+    const { code, module } = await loaded;
+    const one = new Worker(code);
+    worker = one;
+    one.onmessage = ({ data }) => { if (one === worker) heard(data); };
+    one.onerror = () => { if (one === worker) (ready ? failed('') : unusable()); };
+    one.postMessage({ module });
+  } catch {
+    unusable();
+  }
+}
+
+// A new worker takes the place of one that runs or has stopped.
+function again() {
+  busy = false;
+  worker.terminate();
+  begin();
 }
 
 function heard(data) {
   if (data.ready) {
     ready = true;
     at('version').textContent = data.ready;
-    if (waiting) { send(waiting); waiting = null; }
+    if (waiting) { say(`Reading ${label}`); send(waiting); waiting = null; }
     return;
   }
   if (data.unusable) return unusable();
   if (data.lit) for (const [number, path] of data.lit) map.lit.set(number, { path, state: 'keep', names: [] });
   if (data.read) {
     map.count = Math.max(map.count, data.read);
-    what.textContent = `${several(map.count, 'file')} read`;
+    say(`${several(map.count, 'file')} read`, true);
     draw();
   }
   if (data.done) done(data.done);
@@ -40,30 +94,50 @@ function heard(data) {
 
 function number(value) { return value.toLocaleString('en-US'); }
 function several(value, name) { return `${number(value)} ${name}${value === 1 ? '' : 's'}`; }
-
-function unusable() {
-  waiting = null;
-  what.textContent = 'The scanner could not start in this browser. The program for your computer does the same: npx qnsqy-cbom scan .';
+// A name can hold marks that turn the text behind them, or that nobody sees.
+// They are written out, as the report does it.
+function plain(name) {
+  return name.replace(/[\p{Cc}\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu,
+    (mark) => `\\u{${mark.codePointAt(0).toString(16)}}`);
 }
 
-// A scan: names and contents in the same order.
-function scan(name, names, files) {
-  // A new choice ends the scan that still runs.
-  if (busy) { worker.terminate(); begin(); }
-  label = name;
+// The line under the squares. What changes all the time is marked as busy: who
+// has the page read aloud hears the end of it.
+function say(text, goesOn = false) {
+  what.setAttribute('aria-busy', goesOn);
+  what.textContent = text;
+}
+function unusable() {
+  broken = true;
+  waiting = null;
+  say('The scanner could not start. Load this page again, or use the program for your computer, which does the same: npx qnsqy-cbom scan .');
+}
+
+// A new choice ends what came before it: a scan that runs or waits, and what is
+// shown. The number says later whether it is still the last one.
+function choose(text) {
+  if (busy) again();
+  waiting = null;
   map.count = 0;
   map.lit.clear();
   tip.hidden = true;
   at('result').hidden = true;
   at('part').hidden = true;
-  what.textContent = ready ? `Reading ${name}` : 'Loading the scanner';
+  say(text);
   draw();
+  return choice += 1;
+}
+
+// A scan: names and contents in the same order.
+function scan(name, names, files) {
+  if (broken) { unusable(); return; }
+  label = plain(name);
+  say(loading ? `Loading the scanner, 4 MB. Then it reads ${label}` : `Reading ${label}`);
   const task = { label: name, names, files };
   if (ready) send(task); else waiting = task;
 }
 function send(task) {
   busy = true;
-  what.textContent = `Reading ${task.label}`;
   worker.postMessage({ scan: task });
 }
 
@@ -79,7 +153,7 @@ function done(result) {
   const parts = [`${label}: ${several(result.files, 'file')} read`];
   parts.push(holding ? `${number(holding)} with cryptography` : 'no cryptography found');
   if (result.findings) parts.push(several(result.findings, 'finding'));
-  what.textContent = parts.join(', ');
+  say(parts.join(', '));
   at('part').hidden = result.whole;
   show(result.report);
   at('result').hidden = false;
@@ -106,10 +180,8 @@ h2{font:400 22px/1.2 var(--display);border:0;margin:40px 0 8px}
 `;
 
 function failed(why) {
-  what.textContent = `The scan of ${label || 'these files'} stopped${why ? `: ${why}` : ''}. The program for your computer may read them: npx qnsqy-cbom scan .`;
-  busy = false;
-  worker.terminate();
-  begin();
+  say(`The scan of ${label || 'these files'} stopped${why ? `: ${why}` : ''}. The program for your computer may read them: npx qnsqy-cbom scan .`);
+  again();
 }
 
 // Saving
@@ -169,8 +241,10 @@ at('format').onchange = (event) => {
 };
 
 // Choosing
+const NOTHING = 'There is no file in it.';
 function chosen(list) {
   const files = [...list];
+  choose(files.length ? '' : NOTHING);
   if (!files.length) return;
   const names = files.map((file) => file.webkitRelativePath || file.name);
   const top = names[0].split('/')[0];
@@ -180,18 +254,39 @@ function chosen(list) {
 }
 for (const id of ['files', 'folder']) at(id).onchange = (event) => { chosen(event.target.files); event.target.value = ''; };
 
-// Dropping, anywhere on the page. A folder is read with what is in it.
-async function inside(entry, path, out) {
-  if (entry.isFile) {
-    out.push([path, await new Promise((good, bad) => entry.file(good, bad))]);
-  } else if (entry.isDirectory) {
-    const reader = entry.createReader();
-    for (;;) {
-      const some = await new Promise((good, bad) => reader.readEntries(good, bad));
-      if (!some.length) break;
-      for (const one of some) await inside(one, path ? `${path}/${one.name}` : one.name, out);
-    }
+// Dropping, anywhere on the page. A folder is read with what is in it, many
+// parts at a time. In the place of a part that the browser may not open stands
+// the reason, and the report says it. `goes` hears how many files there are,
+// and says whether to go on.
+async function inside(entry) {
+  if (entry.isFile) return new Promise((good, bad) => entry.file(good, bad));
+  const reader = entry.createReader();
+  const all = [];
+  for (;;) {
+    const some = await new Promise((good, bad) => reader.readEntries(good, bad));
+    if (!some.length) return all;
+    all.push(...some);
   }
+}
+async function everything(dropped, goes) {
+  const out = [];
+  for (let open = dropped; open.length;) {
+    const below = [];
+    for (let at = 0; at < open.length; at += 200) {
+      if (!goes(out.length)) return out;
+      await Promise.all(open.slice(at, at + 200).map(async ([path, entry]) => {
+        try {
+          const found = await inside(entry);
+          if (entry.isFile) out.push([path, found]);
+          else for (const one of found) below.push([path ? `${path}/${one.name}` : one.name, one]);
+        } catch (error) {
+          out.push([path, `the browser could not open it (${error.name})`]);
+        }
+      }));
+    }
+    open = below;
+  }
+  return out;
 }
 addEventListener('dragover', (event) => { event.preventDefault(); field.classList.add('over'); });
 addEventListener('dragleave', (event) => { if (!event.relatedTarget) field.classList.remove('over'); });
@@ -199,30 +294,32 @@ addEventListener('drop', async (event) => {
   event.preventDefault();
   field.classList.remove('over');
   const entries = [...event.dataTransfer.items].map((item) => item.webkitGetAsEntry?.()).filter(Boolean);
-  if (!entries.length) return chosen(event.dataTransfer.files);
-  what.textContent = 'Reading the list of files';
-  const out = [];
-  const one = entries.length === 1 && entries[0];
-  try {
-    for (const entry of entries) await inside(entry, one && one.isDirectory ? '' : entry.name, out);
-  } catch (error) {
-    what.textContent = `The browser could not open all of it (${error.name}). Choose the files instead.`;
+  if (!entries.length) {
+    // A text or a link that was dropped by mistake is no choice.
+    if (event.dataTransfer.files.length) chosen(event.dataTransfer.files);
     return;
   }
-  if (!out.length) { what.textContent = 'There is no file in it.'; return; }
+  const mine = choose('Reading the list of files');
+  const one = entries.length === 1 && entries[0];
+  const out = await everything(entries.map((entry) => [one && one.isDirectory ? '' : entry.name, entry]), (count) => {
+    if (count && mine === choice) say(`Reading the list of files: ${number(count)}`, true);
+    return mine === choice;
+  });
+  if (mine !== choice) return;
+  if (!out.some(([, file]) => file instanceof File)) return say(out.length ? 'The browser could not open it. Choose the files instead.' : NOTHING);
   scan(one ? one.name : `${number(entries.length)} things`, out.map(([name]) => name), out.map(([, file]) => file));
 });
 
 // Examples
-const EXAMPLES = {
-  image: ['shop-image.tar', ['shop-image.tar']],
-  nginx: ['nginx.conf', ['nginx.conf']],
-  ssh: ['sshd_config', ['etc/ssh/sshd_config']],
-};
 async function example(name) {
-  const [title, names] = EXAMPLES[name];
-  const files = await Promise.all(names.map(async (one) => (await fetch(`examples/${one}`)).blob()));
-  scan(title, names, files);
+  const mine = choose(loading ? 'Loading the scanner, 4 MB' : '');
+  const [title, path] = EXAMPLES[name];
+  try {
+    const { examples } = await loaded;
+    if (mine === choice) scan(title, [path], [examples[name]]);
+  } catch {
+    unusable();
+  }
 }
 at('examples').onclick = (event) => { if (event.target.dataset.example) example(event.target.dataset.example); };
 
@@ -233,10 +330,11 @@ function plan(wide, most) {
   const count = Math.max(map.count, 1);
   let cell = 48;
   let each = 1;
-  const high = () => Math.ceil(count / each / Math.floor(wide / cell)) * cell;
+  const columns = () => Math.max(1, Math.floor(wide / cell));
+  const high = () => Math.ceil(count / each / columns()) * cell;
   while (cell > 8 && high() > most(cell)) cell -= 2;
   while (high() > most(0)) each += 1;
-  return { cell, each, columns: Math.floor(wide / cell), squares: Math.ceil(map.count / each) };
+  return { cell, each, columns: columns(), squares: Math.ceil(map.count / each) };
 }
 function paint(pen, { cell, each, columns, squares }, rows, { none, keep, change, empty }) {
   const size = cell - Math.max(2, Math.round(cell / 6));
@@ -265,7 +363,9 @@ function draw() {
 new ResizeObserver(draw).observe(field);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 
-canvas.onpointermove = (event) => {
+// What a square stands for, under a pointer or a finger. The report has the same
+// as text.
+canvas.onpointermove = canvas.onpointerdown = (event) => {
   const { left, top } = canvas.getBoundingClientRect();
   const index = Math.floor((event.clientY - top) / map.cell) * map.columns + Math.floor((event.clientX - left) / map.cell);
   const here = [];
@@ -275,15 +375,17 @@ canvas.onpointermove = (event) => {
   tip.replaceChildren(...here.slice(0, 4).map(({ path, names }) => {
     const line = document.createElement('span');
     const place = document.createElement('b');
-    place.textContent = path;
-    line.append(place, names.length ? ` ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : '');
+    place.textContent = plain(path);
+    line.append(place, names.length ? ` ${plain(names.slice(0, 5).join(', '))}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : '');
     return line;
   }));
   const wide = field.clientWidth;
   tip.style.left = `${Math.min(event.clientX - left, wide - Math.min(420, wide))}px`;
   tip.style.top = `${event.clientY - top + 22}px`;
 };
-canvas.onpointerleave = () => { tip.hidden = true; };
+// A finger leaves when it is lifted: then the text stays until the next touch.
+canvas.onpointerleave = (event) => { if (event.pointerType === 'mouse') tip.hidden = true; };
+addEventListener('pointerdown', (event) => { if (event.target !== canvas) tip.hidden = true; });
 
 begin();
 example('image');

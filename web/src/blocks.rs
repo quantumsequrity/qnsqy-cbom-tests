@@ -92,6 +92,32 @@ impl Blocks {
     }
 }
 
+/// The largest file that is read together with others.
+pub const SMALL: u64 = 64 * 1024;
+/// The most files that are read together.
+pub const TOGETHER: usize = 1000;
+
+/// Small files are read as if they stood in one large file, one after the
+/// other: so one question to the browser brings many of them. This says for the
+/// size of each file in which of these rows it stands, and where in it. A large
+/// file stands in none, and an empty one is never asked for.
+pub fn rows(sizes: impl Iterator<Item = u64>) -> Vec<Option<(usize, u64)>> {
+    let (mut row, mut files, mut end) = (0, 0, 0);
+    let place = |size: u64| {
+        if !(1..=SMALL).contains(&size) {
+            return None;
+        }
+        if files == TOGETHER {
+            (row, files, end) = (row + 1, 0, 0);
+        }
+        let start = end;
+        files += 1;
+        end += size;
+        Some((row, start))
+    };
+    sizes.map(place).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +222,19 @@ mod tests {
         assert_eq!(file.questions.get(), asked);
         file.read(&blocks, BLOCK, 4);
         assert_eq!(file.questions.get(), asked + 1);
+    }
+
+    #[test]
+    fn small_files_stand_in_a_row() {
+        let some = rows([10, 0, SMALL, SMALL + 1, 3, 4].into_iter());
+        let at = |start| Some((0, start));
+        let want = [at(0), None, at(10), None, at(SMALL + 10), at(SMALL + 13)];
+        assert_eq!(some, want);
+        let many = rows(std::iter::repeat_n(2, TOGETHER * 2 + 1));
+        assert_eq!(many[TOGETHER - 1], Some((0, TOGETHER as u64 * 2 - 2)));
+        assert_eq!(many[TOGETHER], Some((1, 0)));
+        assert_eq!(many[TOGETHER * 2], Some((2, 0)));
+        assert!(rows(std::iter::empty()).is_empty());
     }
 
     #[test]

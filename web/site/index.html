@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>qnsqy-cbom: see the cryptography in your files</title>
 <meta name="description" content="Drop a program, a folder, a certificate, a server configuration or a saved container image, and see which cryptography is in it. The scan runs in your browser and no file leaves your device.">
@@ -51,7 +51,8 @@
       <canvas id="squares" role="img" aria-labelledby="what"></canvas>
       <p class="tip" id="tip" role="status" hidden></p>
     </div>
-    <p class="what" id="what" aria-live="polite">Loading the scanner</p>
+    <p class="what" id="what" aria-live="polite">Loading the scanner, 4 MB</p>
+    <noscript><p>This page needs JavaScript. The program for your computer does not: npx qnsqy-cbom scan .</p></noscript>
     <ul class="legend">
       <li><i class="change"></i>has to change</li>
       <li><i class="keep"></i>other cryptography</li>
@@ -82,7 +83,7 @@
 
   <section class="more">
     <h2>How do I know that nothing is sent?</h2>
-    <p>This page tells your browser to refuse every connection except to its own files. Load it, switch the network off, and scan: it works the same. The source of this page is <a href="https://github.com/quantumsequrity/qnsqy-cbom/tree/main/web">in the repository</a>.</p>
+    <p>Load this page, switch the network off and scan: it works the same. Once loaded, the page also tells your browser to refuse further requests, even to its own server. The source of this page is <a href="https://github.com/quantumsequrity/qnsqy-cbom/tree/main/web">in the repository</a>.</p>
     <h2>Whole servers, repositories and pipelines</h2>
     <p>The program for Linux, macOS and Windows reads more than a browser may. It is open source, Apache 2.0:</p>
     <pre><code>npx qnsqy-cbom scan .</code></pre>

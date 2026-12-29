@@ -5,12 +5,13 @@
 mod blocks;
 
 use blocks::Blocks;
-use js_sys::Uint8Array;
+use js_sys::{Array, Uint8Array};
 use qnsqy_cbom::fsio::ReadAt;
 use qnsqy_cbom::limits::Watch;
 use qnsqy_cbom::model::{Inventory, Severity};
 use qnsqy_cbom::output::{render, Format, RenderOptions};
 use qnsqy_cbom::scan::{scan_given, Given, ScanOptions};
+use qnsqy_cbom::walk::order;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -22,14 +23,22 @@ use web_sys::{Blob, FileReaderSync};
 /// they have to fit into the 4 GB that a page can use at the most.
 const MOST_ENTRIES: usize = 20_000;
 
-/// A file of the visitor. The browser reads a piece of it when it is asked
-/// for, so that an image of several gigabytes is never in memory as a whole.
+/// Something of the visitor that the browser reads a piece at a time, when it is
+/// asked for: so an image of several gigabytes is never in memory as a whole.
+#[derive(Debug)]
+struct Content {
+    from: Blob,
+    reader: Rc<FileReaderSync>,
+    blocks: Blocks,
+}
+
+/// A file of the visitor.
 #[derive(Debug)]
 struct Chosen {
-    file: Blob,
-    reader: Rc<FileReaderSync>,
     size: u64,
-    blocks: Blocks,
+    /// The row of small files in which it stands, and where
+    row: Option<(Rc<Content>, u64)>,
+    alone: Content,
 }
 
 /// What the browser says when it cannot read, as an error of a file.
@@ -41,13 +50,21 @@ fn failed(why: &JsValue) -> io::Error {
     io::Error::other(why)
 }
 
-impl Chosen {
-    /// Ask the browser for a piece that lies in the file.
+impl Content {
+    fn of(from: Blob, reader: &Rc<FileReaderSync>) -> Self {
+        Self {
+            blocks: Blocks::of(from.size() as u64),
+            reader: Rc::clone(reader),
+            from,
+        }
+    }
+
+    /// Ask the browser for a piece that lies in it.
     #[allow(clippy::cast_precision_loss)] // files have fewer than 2^53 bytes
     fn ask(&self, offset: u64, out: &mut [u8]) -> io::Result<usize> {
         let end = offset + out.len() as u64;
         let piece = self
-            .file
+            .from
             .slice_with_f64_and_f64(offset as f64, end as f64)
             .map_err(|why| failed(&why))?;
         let bytes = self
@@ -67,8 +84,24 @@ impl ReadAt for Chosen {
     }
 
     fn read_at(&self, offset: u64, out: &mut [u8]) -> io::Result<usize> {
-        self.blocks
-            .read_at(offset, out, |at, piece| self.ask(at, piece))
+        if let Some((row, start)) = &self.row {
+            let there = self.size.saturating_sub(offset).min(out.len() as u64);
+            let mine = out.get_mut(..there as usize).unwrap_or_default();
+            let read = row.blocks.read_at(start + offset, mine, |at, piece| {
+                let read = row.ask(at, piece)?;
+                // One that has become shorter would move those behind it.
+                let whole = read == piece.len();
+                whole.then_some(read).ok_or_else(|| io::Error::other("cut"))
+            });
+            // A file that the browser cannot read stops those beside it, too.
+            // Then each is asked for by itself.
+            if read.is_ok() {
+                return read;
+            }
+        }
+        let alone = &self.alone;
+        let ask = |at, piece: &mut [u8]| alone.ask(at, piece);
+        alone.blocks.read_at(offset, out, ask)
     }
 }
 
@@ -102,6 +135,23 @@ pub struct Found {
     inventory: Inventory,
     options: RenderOptions,
     holding: Vec<(u64, String)>,
+}
+
+impl Found {
+    fn of(inventory: Inventory, holding: Vec<(u64, String)>) -> Self {
+        let options = RenderOptions {
+            timestamp: inventory.scan.started.clone(),
+            serial: None,
+            reproducible: false,
+            tool_sha256: None,
+            findings_as_vulnerabilities: false,
+        };
+        Self {
+            inventory,
+            options,
+            holding,
+        }
+    }
 }
 
 #[wasm_bindgen]
@@ -161,13 +211,15 @@ impl Found {
                 *change |= weak.is_some_and(|all| all.iter().any(|one| one.is_about(place)));
             }
         }
+        let nothing = Default::default();
         let squares = self.holding.iter().map(|(number, path)| {
-            let (names, change) = at.remove(path.as_str()).unwrap_or_default();
+            // An archive can hold two files of one name.
+            let (names, change) = at.get(path.as_str()).unwrap_or(&nothing);
             Square {
                 number: *number,
                 path,
-                change,
-                names: names.into_iter().collect(),
+                change: *change,
+                names: names.iter().copied().collect(),
             }
         });
         Ok(serde_json::to_string(&squares.collect::<Vec<_>>())?)
@@ -181,28 +233,63 @@ impl Found {
     }
 }
 
-/// Scan the files that a visitor chose. `names` are their paths, `files` their
-/// contents in the same order, and `now` is the time in seconds since 1970.
+/// The files that a visitor chose, for the scan. The small ones that are read one
+/// after the other stand in a row: a browser needs as long for one as for many.
+fn given(names: Vec<String>, files: Vec<JsValue>) -> Result<Vec<Given>, JsValue> {
+    let files = files.into_iter().map(JsValue::dyn_into::<Blob>);
+    let mut files: Vec<_> = names.into_iter().zip(files).collect();
+    // The order in which they are read.
+    files.sort_by(|(one, _), (other, _)| order(one, other));
+    let sizes = files
+        .iter()
+        .map(|(_, file)| file.as_ref().map_or(0, |file| file.size() as u64));
+    let places = blocks::rows(sizes);
+    let mut rows: Vec<Array> = Vec::new();
+    for ((_, file), place) in files.iter().zip(&places) {
+        if let (Ok(file), Some((row, _))) = (file, place) {
+            rows.resize_with(rows.len().max(row + 1), Array::new);
+            if let Some(row) = rows.last() {
+                row.push(file);
+            }
+        }
+    }
+    let reader = Rc::new(FileReaderSync::new()?);
+    let mut in_rows = Vec::new();
+    for row in &rows {
+        let all = Blob::new_with_blob_sequence(row)?;
+        in_rows.push(Rc::new(Content::of(all, &reader)));
+    }
+    let mut given = Vec::new();
+    for ((name, file), place) in files.into_iter().zip(places) {
+        let row = place.and_then(|(row, start)| Some((Rc::clone(in_rows.get(row)?), start)));
+        let content = match file {
+            Ok(file) => Ok(Rc::new(Chosen {
+                size: file.size() as u64,
+                row,
+                alone: Content::of(file, &reader),
+            }) as Rc<dyn ReadAt>),
+            Err(why) => Err(why.as_string().unwrap_or_default()),
+        };
+        given.push(Given { name, content });
+    }
+    Ok(given)
+}
+
+/// Scan the files that a visitor chose. `names` are their paths, and `files` in
+/// the same order their contents, or as text the reason why one could not be
+/// opened. `now` is the time in seconds since 1970.
 ///
 /// # Errors
 ///
 /// When the browser gives no way to read a file.
 #[wasm_bindgen]
-pub fn scan(label: &str, names: Vec<String>, files: Vec<Blob>, now: f64) -> Result<Found, JsValue> {
-    let reader = Rc::new(FileReaderSync::new()?);
-    let given = names.into_iter().zip(files).map(|(name, file)| {
-        let size = file.size() as u64;
-        let content = Chosen {
-            size,
-            blocks: Blocks::of(size),
-            reader: Rc::clone(&reader),
-            file,
-        };
-        Given {
-            name,
-            content: Rc::new(content),
-        }
-    });
+pub fn scan(
+    label: &str,
+    names: Vec<String>,
+    files: Vec<JsValue>,
+    now: f64,
+) -> Result<Found, JsValue> {
+    let given = given(names, files)?;
     let mut options = ScanOptions::at(now as i64);
     options.limits.max_entries = MOST_ENTRIES;
     options.limits.watch = Watch::new(|files| {
@@ -212,22 +299,11 @@ pub fn scan(label: &str, names: Vec<String>, files: Vec<Blob>, now: f64) -> Resu
         None
     });
     let mut holding = Vec::new();
-    let inventory = scan_given(label, given.collect(), &options, &mut |number, path| {
+    let inventory = scan_given(label, given, &options, &mut |number, path| {
         file_holds(number as f64, path);
         holding.push((number, path.to_string()));
     });
-    let options = RenderOptions {
-        timestamp: inventory.scan.started.clone(),
-        serial: None,
-        reproducible: false,
-        tool_sha256: None,
-        findings_as_vulnerabilities: false,
-    };
-    Ok(Found {
-        inventory,
-        options,
-        holding,
-    })
+    Ok(Found::of(inventory, holding))
 }
 
 /// A defect in this code ends the scan: the reason goes to the console.
@@ -241,4 +317,29 @@ pub fn start() {
 #[must_use]
 pub fn version() -> String {
     qnsqy_cbom::TOOL_VERSION.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An archive can hold two files of one name. Each of them has a square.
+    #[test]
+    fn two_files_of_one_name_both_say_what_is_in_them() {
+        let file = Given::held("a.conf", b"ssl_protocols TLSv1;\n".to_vec());
+        let mut holding = Vec::new();
+        let options = ScanOptions::at(1_800_000_000);
+        let inventory = scan_given("two", vec![file; 2], &options, &mut |number, path| {
+            holding.push((number, path.to_string()));
+        });
+        let squares = Found::of(inventory, holding).squares().unwrap_or_default();
+        let squares: Vec<serde_json::Value> = serde_json::from_str(&squares).unwrap();
+        assert_eq!(squares.len(), 2);
+        for (square, number) in squares.iter().zip(1..) {
+            assert_eq!(square["number"], number);
+            assert_eq!(square["path"], "a.conf");
+            assert_eq!(square["change"], true);
+            assert!(!square["names"].as_array().unwrap().is_empty());
+        }
+    }
 }

@@ -1,34 +1,49 @@
-// try.mjs: open the page in Chrome as a visitor does, and look whether its
-// example was scanned. Needs Node.js 22 and Google Chrome or Chromium.
+// try.mjs: open the page in Chrome as a visitor does, and look whether it scans,
+// whether nothing can be sent, whether it works when the network is gone, and
+// what it says when a part of it is missing.
+// Needs Node.js 22 and Google Chrome or Chromium.
 //
 // Usage: node web/try.mjs [folder of the page]
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, extname, normalize } from 'node:path';
 
 const site = process.argv[2] ?? join(import.meta.dirname, 'site');
 const kinds = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const missing = [];
-const server = createServer(async (ask, answer) => {
-  let path = normalize(decodeURIComponent(new URL(ask.url, 'http://x').pathname));
-  if (path === '/') path = '/index.html';
-  try {
-    const content = await readFile(join(site, path));
-    answer.writeHead(200, { 'content-type': kinds[extname(path)] ?? 'application/octet-stream' }).end(content);
-  } catch {
-    missing.push(path);
-    answer.writeHead(404).end();
-  }
-});
-await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-const address = `http://127.0.0.1:${server.address().port}/`;
+const later = (time) => new Promise((good) => setTimeout(good, time));
+const wrong = [];
+const check = (name, right, said) => {
+  console.log(`${right ? 'good' : 'WRONG'}: ${name}${right ? '' : ` (${said})`}`);
+  if (!right) wrong.push(name);
+};
 
-const profile = await mkdtemp(join(tmpdir(), 'page-'));
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, address], { stdio: ['ignore', 'ignore', 'pipe'] });
-let said = '';
-let right = false;
+// The page on an address of this computer. The files that `lacks` names are
+// missing there, and those that `slow` names take a second.
+async function serve({ lacks, slow }) {
+  const missing = [];
+  const server = createServer(async (ask, answer) => {
+    let path = normalize(decodeURIComponent(new URL(ask.url, 'http://x').pathname));
+    if (path === '/') path = '/index.html';
+    if (slow?.test(path)) await later(1000);
+    try {
+      if (lacks?.test(path)) throw new Error('left out');
+      const content = await readFile(join(site, path));
+      answer.writeHead(200, { 'content-type': kinds[extname(path)] ?? 'application/octet-stream' }).end(content);
+    } catch {
+      missing.push(path);
+      answer.writeHead(404).end();
+    }
+  });
+  await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+  const end = () => { server.close(); server.closeAllConnections(); };
+  return { address: `http://127.0.0.1:${server.address().port}/`, missing, end };
+}
+
+const place = await mkdtemp(join(tmpdir(), 'page-'));
+const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${join(place, 'profile')}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const open = [];
 try {
   const port = await new Promise((good, bad) => {
     let heard = '';
@@ -39,29 +54,65 @@ try {
     });
     chrome.on('exit', () => bad(new Error(`Chrome did not start: ${heard}`)));
   });
-  let page;
-  while (!page) page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((one) => one.url === address);
-  const line = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((ready) => { line.onopen = ready; });
-  let count = 0;
-  const ask = (expression) => new Promise((good) => {
-    const id = count += 1;
-    const hear = ({ data }) => {
-      const news = JSON.parse(data);
-      if (news.id !== id) return;
-      line.removeEventListener('message', hear);
-      good(news.result.result.value);
+
+  async function visit(how = {}) {
+    const server = await serve(how);
+    open.push(server);
+    const tab = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+    const line = new WebSocket(tab.webSocketDebuggerUrl);
+    await new Promise((ready) => { line.onopen = ready; });
+    const answers = [];
+    let scanner; // the worker that was made last
+    line.onmessage = ({ data }) => {
+      const { id, result, method, params } = JSON.parse(data);
+      if (id) answers[id](result);
+      if (method === 'Target.attachedToTarget') scanner = params.sessionId;
     };
-    line.addEventListener('message', hear);
-    line.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true } }));
-  });
-  for (const end = Date.now() + 60000; Date.now() < end && !right;) {
-    said = await ask('document.getElementById("what")?.textContent ?? ""');
-    right = /^shop-image\.tar: 9 files read, \d+ with cryptography, \d+ findings$/.test(said);
-    await new Promise((later) => setTimeout(later, 200));
+    const call = (method, params, sessionId) => new Promise((good) => {
+      const id = answers.push(good, good) - 1;
+      line.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+    // Run lines in the page, or in the worker.
+    const run = async (expression, sessionId) => (await call('Runtime.evaluate', { expression, awaitPromise: true }, sessionId)).result;
+    const ask = async (expression) => (await run(expression)).value;
+    const askScanner = async (expression) => (await run(expression, scanner)).value;
+    // Wait until the page says what is wanted about the scan.
+    const says = async (name, wanted) => {
+      let now = '';
+      for (const end = Date.now() + 20000; Date.now() < end && !wanted.test(now); await later(100)) {
+        now = (await ask('document.getElementById("what")?.textContent')) ?? '';
+      }
+      check(name, wanted.test(now), now);
+    };
+    // Choose files that `lines` make in the page.
+    const choose = (lines) => ask(`(async () => {
+      const choose = (files) => {
+        const list = new DataTransfer();
+        for (const file of files) list.items.add(file);
+        const field = document.getElementById('files');
+        field.files = list.files;
+        field.dispatchEvent(new Event('change'));
+      };
+      ${lines}
+    })()`);
+    // Choose a folder of this computer, and drop one on the page.
+    const pick = async (path) => call('DOM.setFileInputFiles', { files: [path], objectId: (await run('document.getElementById("folder")')).objectId });
+    const width = (wide) => call('Emulation.setDeviceMetricsOverride', { width: wide, height: 900, deviceScaleFactor: 1, mobile: false });
+    const drop = async (path, items = []) => {
+      const data = { items, files: path ? [path] : [], dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await call('Input.dispatchDragEvent', { type, x: 300, y: 300, data });
+    };
+    await call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    await call('Page.navigate', { url: server.address });
+    return { ...server, ask, askScanner, says, choose, pick, drop, width };
   }
+
+  const page = await visit();
+  await page.says('the example is scanned', /^shop-image\.tar: 9 files read, \d+ with cryptography, \d+ findings$/);
+  check('no file is missing', !page.missing.length, page.missing.join(', '));
+
   // The picture for others: it is made, and it has its size.
-  const picture = await ask(`new Promise((good) => {
+  const picture = await page.ask(`new Promise((good) => {
     HTMLAnchorElement.prototype.click = () => {};
     const make = URL.createObjectURL;
     URL.createObjectURL = (blob) => {
@@ -71,16 +122,122 @@ try {
     const button = document.getElementById('picture');
     if (button) button.click(); else good('no button for a picture');
   })`);
-  if (picture !== 'image/png 1200x630') { right = false; said += `; ${picture}`; }
-  // The policy of the page: nothing can be sent to another place.
-  const sent = await ask('fetch("https://example.com/", { mode: "no-cors" }).then(() => "sent", () => "refused")');
-  if (sent !== 'refused') { right = false; said += '; a connection to another place was possible'; }
+  check('a picture of the result can be saved', picture === 'image/png 1200x630', picture);
+
+  // Once the page is loaded nothing can be sent, neither to another place nor
+  // to its own server, and not by the scanner either.
+  for (const [name, to] of [['another place', 'https://example.com/'], ['its own server', page.address]]) {
+    const send = `fetch("${to}", { mode: "no-cors" }).then(() => "sent", () => "refused")`;
+    for (const [who, sent] of [['the page', await page.ask(send)], ['the scanner', await page.askScanner(send)]]) {
+      check(`${who} cannot reach ${name}`, sent === 'refused', sent);
+    }
+  }
+
+  // Without the network: a long scan, and two new choices that end it.
+  page.end();
+  await page.choose(`
+    const many = Array.from({ length: 3000 }, (_, at) => new File(['ssl_protocols TLSv1.2;'], at + '.conf'));
+    choose(many);
+    await new Promise((later) => setTimeout(later, 100));
+    choose(many);
+    choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
+  await page.says('it works without the network, and a new choice ends a scan', /^sshd_config: 1 file read, 1 with cryptography, \d+ findings?$/);
+
+  // Small files are read many at a time. Each of these holds another key.
+  await page.choose(`
+    const key = () => btoa('\\0\\0\\0\\x0bssh-ed25519\\0\\0\\0 ' + String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const before = (at) => '# a line\\n'.repeat(at % 9 ? at % 50 : 7200 + at / 9);
+    choose(Array.from({ length: 1500 }, (_, at) => new File([before(at), 'ssh-ed25519 ', key(), ' a\\n'], at + '.pub')));`);
+  await page.says('each of many files is read at its place', /^1,500 files: 1,500 files read, 1,500 with cryptography, 1,500 findings$/);
+
+  // Folders, dropped and chosen. One without a file takes the last result away.
+  const [folder, empty] = [join(place, 'server'), join(place, 'empty')];
+  await mkdir(join(folder, 'etc', 'ssh'), { recursive: true });
+  await mkdir(empty);
+  await writeFile(join(folder, 'etc', 'ssh', 'sshd_config'), 'Ciphers 3des-cbc\n');
+  await writeFile(join(folder, 'nginx.conf'), 'ssl_protocols TLSv1;\n');
+  for (const [how, give] of [['dropped', page.drop], ['chosen', page.pick]]) {
+    await give(folder);
+    await page.says(`a folder that is ${how} is scanned`, /^server: 2 files read, 2 with cryptography, \d+ findings$/);
+    await give(empty);
+    await page.says(`it says that a folder that is ${how} is empty`, /no file/);
+    const shown = await page.ask('!document.getElementById("result").hidden');
+    check(`and shows no old result when it was ${how}`, shown === false, shown);
+  }
+
+  // What may not be opened in a dropped folder is said, and the rest is read.
+  // (The user root may open everything.)
+  if (process.getuid?.() > 0) {
+    const [inside, file] = [join(folder, 'etc', 'private'), join(folder, 'etc', 'ssh', 'key')];
+    await mkdir(inside);
+    await writeFile(file, 'Ciphers 3des-cbc\n');
+    for (const closed of [inside, file]) await chmod(closed, 0);
+    await page.drop(folder);
+    await page.says('a folder with closed parts is scanned', /^server: 3 files read, 2 with cryptography, \d+ findings$/);
+    const said = await page.ask(`!document.getElementById('part').hidden
+      && ['etc/private', 'etc/ssh/key'].every((name) => document.getElementById('report').shadowRoot.textContent.includes(name))`);
+    check('and the closed parts are said', said === true, said);
+    await chmod(inside, 0o700);
+  }
+
+  // A text that is dropped by mistake changes nothing.
+  const what = 'document.getElementById("what").textContent + document.getElementById("result").hidden';
+  const before = await page.ask(what);
+  await page.drop('', [{ mimeType: 'text/plain', data: 'a text' }]);
+  await later(300);
+  const after = await page.ask(what);
+  check('a text that is dropped changes nothing', after === before && after.endsWith('false'), after);
+
+  // A name with marks that turn the text behind them cannot deceive.
+  await page.choose(`choose([new File(['Ciphers 3des-cbc'], 'sshd_config\\u202egnp.exe')]);`);
+  await page.says('marks in a name that turn text are written out', /^sshd_config\\u\{202e\}gnp\.exe: 1 file read/);
+
+  // The place of a file in an image is one long word. It is broken, so that the
+  // text beside it has room and nothing stands outside the page.
+  const long = `${'0123456789abcdef'.repeat(9)}.conf`;
+  await page.choose(`choose([new File(['ssl_protocols TLSv1;'], '${long}')]);`);
+  await page.says('a file with a long name is scanned', /^[0-9a-f]+\.conf: 1 file read/);
+  for (const wide of [1200, 700, 390]) {
+    await page.width(wide);
+    const [text, all, over] = await page.ask(`(() => {
+      const table = document.getElementById('report').shadowRoot.querySelector('.sev').closest('table');
+      const cells = [...table.querySelectorAll('tr:last-child td')].map((cell) => cell.clientWidth);
+      return [cells.at(-1), table.parentElement.clientWidth, document.documentElement.scrollWidth - innerWidth].join();
+    })()`).then((said) => said.split(',').map(Number));
+    check(`it does not take the room of the text, ${wide} pixels`, text > all * 0.45 && over <= 0, `${text} of ${all}, ${over} outside`);
+  }
+  await page.width(1200);
+
+  // A window without any width does not stop the page.
+  const narrow = page.ask(`(async () => {
+    const field = document.getElementById('field');
+    for (const wide of ['0px', '5px', '']) {
+      field.style.width = wide;
+      await new Promise((later) => setTimeout(later, 100));
+    }
+    return 'drawn';
+  })()`);
+  const drawn = await Promise.race([narrow, later(5000).then(() => 'it hangs')]);
+  check('a window without width does not stop it', drawn === 'drawn', drawn);
+
+  // While the page loads, the last choice counts.
+  const early = await visit({ slow: /\.wasm$/ });
+  await early.ask('new Promise((good) => { if (document.readyState === "complete") good(); else addEventListener("load", good); })');
+  await early.choose(`
+    document.querySelector('[data-example=nginx]').click();
+    choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
+  await early.says('while the page loads, the last choice counts', /^sshd_config: 1 file read/);
+
+  // When the scanner cannot be loaded, the page says so, also after a choice.
+  const without = await visit({ lacks: /\.wasm$/ });
+  await without.says('it says that the scanner could not start', /could not start/);
+  await without.choose(`choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
+  await later(300);
+  await without.says('it says so again after a choice', /could not start/);
 } finally {
   chrome.kill();
-  server.close();
+  for (const server of open) server.end();
   await new Promise((gone) => { chrome.exitCode === null ? chrome.on('exit', gone) : gone(); });
-  await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+  await rm(place, { recursive: true, force: true, maxRetries: 5 });
 }
-console.log(`the page says: ${said}`);
-if (missing.length) console.log(`missing: ${missing.join(', ')}`);
-process.exit(right && !missing.length ? 0 : 1);
+process.exit(wrong.length ? 1 : 0);
