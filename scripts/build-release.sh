@@ -11,7 +11,8 @@
 # The programs for macOS need the tools of Apple. The workflow macos.yml builds
 # them the same way, on two computers, and RELEASE_MACOS names the folder with
 # its result. They have to come from the same commit and the same Rust, and are
-# packed here with the others.
+# packed here with the others. That folder may come while the others are built:
+# before it packs them, this script waits for it, for two hours at most.
 #
 # The result is a folder with one archive per system, a package for Debian and
 # one for Red Hat for each kind of Linux, the list of the parts of each program
@@ -94,7 +95,16 @@ echo "qnsqy-cbom $version, commit $commit, $(rustc --version)"
 
 # What goes into archives: what is built here, and the programs for macOS.
 packed=("${targets[@]}")
-if [ -n "$macos" ]; then
+if [ -n "$macos" ]; then packed+=(aarch64-apple-darwin x86_64-apple-darwin); fi
+
+take_macos() { # <folder of a pass>...
+  local line target folder turns=720
+  [ -n "$macos" ] || return 0
+  if [ ! -e "$macos" ]; then echo "waiting for the programs for macOS in $macos"; fi
+  while [ ! -e "$macos" ]; do
+    [ $((turns -= 1)) -gt 0 ] || fail "there is no folder $macos"
+    sleep 10
+  done
   for line in "commit $commit" "$(rustc --version)" "built two times, same bytes"; do
     grep -qxF "$line" "$macos/BUILD-INFO.txt" || fail "the programs for macOS do not say: $line"
   done
@@ -102,9 +112,9 @@ if [ -n "$macos" ]; then
     sed -n "s/^\([0-9a-f]\{64\}  $target\)\$/\1/p" "$macos/BUILD-INFO.txt" | (cd "$macos" && sha256sum --check --quiet --strict) \
       || fail "the program for $target does not have the sum in its BUILD-INFO.txt"
     [ "$(head -c 4 "$macos/$target" | od -An -tx1 | tr -d ' ')" = cffaedfe ] || fail "$target is no program for macOS"
-    packed+=("$target")
+    for folder in "$@"; do cp "$macos/$target" "$folder/programs/"; done
   done
-fi
+}
 
 # The flags for one build. A path that a program would carry is replaced by a
 # short name; of several that fit, the compiler takes the last.
@@ -154,7 +164,6 @@ build() { # <folder of this pass>
       *) cp "$folder/target/$target/release/qnsqy-cbom" "$folder/programs/$target" ;;
     esac
   done
-  if [ -n "$macos" ]; then cp "$macos"/*-apple-darwin "$folder/programs/"; fi
 }
 
 check_program() { # <program> <target>
@@ -225,8 +234,17 @@ pack() { # <folder of this pass>
 
 first="$work/one"
 second="$work/the-second-build"
+passed=("$first")
 build "$first"
 for target in "${targets[@]}"; do check_program "$first/programs/$target" "$target"; done
+if [ "$passes" = 2 ]; then
+  passed+=("$second")
+  build "$second"
+  for target in "${targets[@]}"; do
+    cmp "$first/programs/$target" "$second/programs/$target" || fail "two builds for $target differ"
+  done
+fi
+take_macos "${passed[@]}"
 pack "$first"
 own="$(uname -m)-unknown-linux-musl"
 if [ -f "$first/programs/$own" ]; then
@@ -237,11 +255,7 @@ if [ -f "$first/programs/$own" ]; then
   python3 "$first/source/scripts/gen-cli-pages.py" --check "$first/programs/$own"
 fi
 if [ "$passes" = 2 ]; then
-  build "$second"
   pack "$second"
-  for target in "${targets[@]}"; do
-    cmp "$first/programs/$target" "$second/programs/$target" || fail "two builds for $target differ"
-  done
   for file in "$first"/archives/*; do
     cmp "$file" "$second/archives/$(basename "$file")" || fail "two archives differ"
   done

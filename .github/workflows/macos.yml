@@ -1,8 +1,9 @@
 # The programs for macOS, for a release.
 #
-# Runs on a branch release/VERSION, before that version is released. Everything
-# else in a release is built on a computer of ours, and these two programs need
-# the tools of Apple. They are built on two computers and compared, and GitHub
+# Started by hand on main (Actions, macos, Run workflow), when the commit of a
+# version is there and before that version is released. Everything else in a
+# release is built on a computer of ours, and these two programs need the tools
+# of Apple. They are built on two computers and compared, and GitHub
 # states from which commit they come: gh attestation verify qnsqy-cbom --repo
 # quantumsequrity/qnsqy-cbom. scripts/build-release.sh then puts them into the
 # archives of the release, whose sums are signed. The actions used are pinned
@@ -10,14 +11,12 @@
 name: macos
 
 on:
-  push:
-    branches: ["release/**"]
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
