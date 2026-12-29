@@ -1,0 +1,168 @@
+# Only in the test repository: tries the files of a release that is not out yet,
+# on each system, with every way to install it.
+name: rehearsal
+
+on:
+  push:
+    branches: [rehearsal]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  COMMIT: "4110e4f"
+  MACOS_RUN: "52514697245"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: mac-and-windows
+          fetch-depth: 20
+          persist-credentials: false
+      - run: |
+          git checkout --detach "$COMMIT"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-mingw-w64-x86-64 zip
+          rustup toolchain install 1.92.0 --profile minimal --target x86_64-unknown-linux-musl \
+            --target i686-unknown-linux-musl --target aarch64-unknown-linux-musl --target x86_64-pc-windows-gnu
+          rustup default 1.92.0
+          cargo fetch --locked
+      - name: the programs for macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 150); do
+            [ "$(gh run view "$MACOS_RUN" -R "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[]|select(.name=="build")|.status')" = completed ] && break
+            sleep 20
+          done
+          gh run download "$MACOS_RUN" -R "$GITHUB_REPOSITORY" -n macos -D "$RUNNER_TEMP/macos"
+          cat "$RUNNER_TEMP/macos/BUILD-INFO.txt"
+      - env:
+          RELEASE_HOMEPAGE: https://github.com/quantumsequrity/qnsqy-cbom
+          RELEASE_DOWNLOADS: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.1.0
+        run: |
+          RELEASE_MACOS="$RUNNER_TEMP/macos" scripts/build-release.sh --once "$RUNNER_TEMP/release"
+          python3 scripts/gen-npm.py "$RUNNER_TEMP/release" "$RUNNER_TEMP/npm"
+          mkdir "$RUNNER_TEMP/out"
+          tar -cf "$RUNNER_TEMP/out/release.tar" -C "$RUNNER_TEMP" release npm
+          cat "$RUNNER_TEMP/release/qnsqy-cbom.rb" "$RUNNER_TEMP/release/qnsqy-cbom.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: mac-and-windows
+          fetch-depth: 20
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release
+          path: from-build
+      - run: |
+          git checkout --detach "$COMMIT"
+          tar -xf from-build/release.tar
+          (cd release && if command -v sha256sum > /dev/null; then sha256sum --check --quiet SHA256SUMS; else shasum -a 256 --check --quiet SHA256SUMS; fi)
+          ls release
+      - name: the archive, unpacked by hand
+        if: ${{ !cancelled() }}
+        run: |
+          set -x
+          mkdir by-hand && cd by-hand
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) tar -xzf ../release/*linux-x86_64.tar.gz ;;
+            Linux-aarch64) tar -xzf ../release/*linux-aarch64.tar.gz ;;
+            Darwin-arm64) tar -xzf ../release/*macos-aarch64.tar.gz ;;
+            Darwin-x86_64) tar -xzf ../release/*macos-x86_64.tar.gz ;;
+            *) powershell -NoProfile -Command "Expand-Archive -Path (Get-Item ../release/*windows-x86_64.zip) -DestinationPath ." ;;
+          esac
+          ls ./*/
+          tool="$(ls -d ./*/qnsqy-cbom*)"; tool="$(ls -d ./*/qnsqy-cbom ./*/qnsqy-cbom.exe 2> /dev/null | head -1)"
+          "$tool" --version
+          "$tool" doctor
+          "$tool" scan ../docs/samples --quiet --output all.json --write html=all.html
+          "$tool" validate all.json
+          "$tool" plan all.json | head -30
+          python3 ../scripts/check-pages.py "$tool" | tail -5 || true
+      - name: npm
+        if: ${{ !cancelled() }}
+        run: scripts/npm-check.sh npm
+      - name: Homebrew
+        if: runner.os == 'macOS' || matrix.system == 'ubuntu-latest'
+        run: |
+          set -x
+          eval "$( (command -v brew > /dev/null && brew shellenv) || /home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew tap-new --no-git try/local
+          place="$(brew --repository try/local)/Formula"
+          cp release/qnsqy-cbom.rb "$place/"
+          brew style try/local || echo "STYLE"
+          brew audit --strict --formula try/local/qnsqy-cbom || echo "AUDIT"
+          (cd release && python3 -m http.server 8123 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          sleep 2
+          sed -i.bak "s|https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.1.0|http://127.0.0.1:8123|" "$place/qnsqy-cbom.rb"
+          rm "$place/qnsqy-cbom.rb.bak"
+          brew install --formula try/local/qnsqy-cbom
+          brew test try/local/qnsqy-cbom
+          "$(brew --prefix)/bin/qnsqy-cbom" --version
+          "$(brew --prefix)/bin/qnsqy-cbom" scan docs/samples --quiet --output from-brew.json
+          ls -l "$(brew --prefix)/share/man/man1/qnsqy-cbom.1"
+          brew uninstall qnsqy-cbom
+      - name: Scoop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-RestMethod get.scoop.sh -OutFile install-scoop.ps1
+          ./install-scoop.ps1 -RunAsAdmin
+          $env:PATH = "$HOME\scoop\shims;$env:PATH"
+          (Get-Content release/qnsqy-cbom.json -Raw).Replace('https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.1.0', 'http://127.0.0.1:8123') | Set-Content try.json
+          Copy-Item try.json release/qnsqy-cbom-try.json
+          Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1' -WorkingDirectory release
+          Start-Sleep 3
+          scoop install http://127.0.0.1:8123/qnsqy-cbom-try.json
+          scoop list
+          qnsqy-cbom --version
+          qnsqy-cbom scan docs/samples --quiet --output from-scoop.json
+          qnsqy-cbom validate from-scoop.json
+      - name: a release that a throw-away key has signed
+        if: ${{ !cancelled() }}
+        run: |
+          set -x
+          mkdir -p "$RUNNER_TEMP/releases" "$HOME/k" && chmod 700 "$HOME/k"
+          cp -R release "$RUNNER_TEMP/releases/v1.1.0"
+          export GNUPGHOME="$HOME/k"
+          gpg --batch --passphrase '' --quick-generate-key try@example.invalid ed25519 sign never
+          key="$(gpg --batch --with-colons --list-keys try@example.invalid | awk -F: '$1 == "fpr" { print $10; exit }')"
+          gpg --batch --local-user "$key" --armor --detach-sign "$RUNNER_TEMP/releases/v1.1.0/SHA256SUMS"
+          gpg --batch --armor --export "$key" > SIGNING-KEY.asc
+          echo "CBOM_KEY=$key" >> "$GITHUB_ENV"
+          echo "CBOM_RELEASES=$RUNNER_TEMP/releases" >> "$GITHUB_ENV"
+      - name: the action in one line, with that release
+        if: ${{ !cancelled() }}
+        uses: ./
+        with:
+          paths: docs/samples
+      - if: ${{ !cancelled() }}
+        run: |
+          ls -l cbom.cdx.json cbom.sarif
+          grep -c . "$GITHUB_STEP_SUMMARY" || true
