@@ -29,9 +29,9 @@ fi
 # The probe, once for systems with glibc and once for Alpine Linux and others
 # with musl. Both are built on old systems, so that they start on new ones too.
 "$docker" run --rm --platform "$platform" -v "$here/probe.c:/probe.c:ro" debian:12 sh -c \
-  'apt-get -qq update && apt-get -qq install -y gcc libc6-dev && gcc -O1 -o /tmp/p /probe.c -ldl && cat /tmp/p' 2> /dev/null > "$work/glibc" < /dev/null
+  '(apt-get -qq update && apt-get -qq install -y gcc libc6-dev) >/dev/null && gcc -O1 -o /tmp/p /probe.c -ldl && cat /tmp/p' 2> /dev/null > "$work/glibc" < /dev/null
 "$docker" run --rm --platform "$platform" -v "$here/probe.c:/probe.c:ro" alpine:3.18 sh -c \
-  'apk add -q gcc musl-dev && gcc -O1 -o /tmp/p /probe.c && cat /tmp/p' 2> /dev/null > "$work/musl" < /dev/null
+  'apk add -q gcc musl-dev >/dev/null && gcc -O1 -o /tmp/p /probe.c && cat /tmp/p' 2> /dev/null > "$work/musl" < /dev/null
 for kind in glibc musl; do
   [ "$(head -c 4 "$work/$kind" | tail -c 3)" = ELF ] || { echo "the probe for $kind could not be built" >&2; exit 1; }
 done
