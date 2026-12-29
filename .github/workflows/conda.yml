@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, config: linux64, env: linux}
-          - {os: macos-15, config: osx_arm64, env: osx}
+          - {os: macos-latest, config: osx_arm64, env: osx}
           - {os: macos-15-intel, config: osx64, env: osx}
           - {os: windows-latest, config: win64, env: win}
     runs-on: ${{ matrix.os }}
