@@ -2,7 +2,7 @@
 
 The page in `site` scans the files that a visitor chooses, on the visitor's own computer. It is the same code as the program, compiled to WebAssembly.
 
-* **No file leaves the device.** The page has no server that could take one, and its [policy](site/index.html) tells the browser to refuse connections to other places. To see it for yourself, load the page, switch the network off, and scan.
+* **No file leaves the device.** The page loads its own files once. Then it adds a [policy](site/page.js) that tells the browser to refuse further requests, even to the server that it came from. To see it for yourself, load the page, switch the network off, and scan as often as you like.
 * **A file is read a piece at a time.** A container image of several gigabytes does not have to fit into memory.
 * **What it cannot do:** read a whole server, a running system or a device, and follow a git repository. For those there is [the program](../README.md#install).
 

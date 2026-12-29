@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths: [web/**, src/**, Cargo.toml, Cargo.lock, .github/workflows/page.yml]
   pull_request:
-    paths: [web/**, .github/workflows/page.yml]
+    paths: [web/**, src/**, Cargo.toml, Cargo.lock, .github/workflows/page.yml]
 
 permissions: {}
 
@@ -39,7 +39,8 @@ jobs:
       - run: web/build.sh
       - run: python3 scripts/gen-licenses.py --page --check
       - run: node web/try.mjs
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web/site
 

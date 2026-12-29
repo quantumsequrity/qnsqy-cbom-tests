@@ -671,8 +671,8 @@ pub fn scan(roots: &[PathBuf], options: &ScanOptions) -> Result<Inventory> {
 pub struct Given {
     /// Its path below the folder that is scanned, with `/` between the folders
     pub name: String,
-    /// Its content
-    pub content: Rc<dyn ReadAt>,
+    /// Its content. For a file or a folder that could not be opened, the reason
+    pub content: std::result::Result<Rc<dyn ReadAt>, String>,
 }
 
 impl Given {
@@ -681,7 +681,7 @@ impl Given {
     pub fn held(name: &str, content: Vec<u8>) -> Self {
         Self {
             name: name.to_string(),
-            content: fsio::in_memory(content),
+            content: Ok(fsio::in_memory(content)),
         }
     }
 }
@@ -720,31 +720,40 @@ pub fn scan_given(
     };
     note_options(options, &mut facts);
     let mut held = Held::new(room);
-    // In the order in which a folder is read.
-    files.sort_by(|one, other| one.name.split('/').cmp(other.name.split('/')));
-    for Given { name, content } in files {
+    let names: HashSet<PathBuf> = files.iter().map(|file| (&file.name).into()).collect();
+    files.sort_by(|one, other| walk::order(&one.name, &other.name));
+    for (seen, Given { name, content }) in (0..).zip(files) {
+        if seen >= limits.max_files {
+            facts.limits_hit.insert(hit::FILES.to_string());
+            break;
+        }
         if walk::ended(limits, &mut facts) {
             break;
         }
+        let content = match content {
+            Ok(content) => content,
+            Err(why) => {
+                facts.add_unreadable(&name, true, why, limits.max_unreadable_listed);
+                continue;
+            }
+        };
         facts.files_examined = facts.files_examined.saturating_add(1);
         match FileView::over(&name, content, limits) {
             Ok(mut view) => {
                 view.lies_at(format!("{label}/{name}"));
+                let place = Place {
+                    name: &name,
+                    path: Path::new(&name),
+                    is_file: &|path| names.contains(path),
+                };
                 let results = (&mut facts, &mut inventory);
-                held.file(
-                    (&name, None),
-                    &mut view,
-                    options.archives,
-                    &cx,
-                    results,
-                    holds,
-                );
+                held.file(&place, &mut view, options.archives, &cx, results, holds);
             }
             Err(e) => facts.add_unreadable(&name, false, e.reason(), limits.max_unreadable_listed),
         }
     }
     inventory.scan = facts;
-    held.put_into(&mut inventory);
+    held.end_of_root(&mut inventory, limits.max_unreadable_listed);
     held.finish(&mut inventory, options);
     inventory
 }
@@ -761,6 +770,16 @@ pub fn running_system(options: &ScanOptions) -> Inventory {
     let mut inventory = Inventory::new(options.limits.max_occurrences);
     crate::readers::program::running::collect(Path::new("/proc"), &mut inventory);
     inventory
+}
+
+/// Where a file lies.
+struct Place<'a> {
+    /// Its path below the root
+    name: &'a str,
+    /// Its path for those who look for the files beside it
+    path: &'a Path,
+    /// Whether there is a file at such a path
+    is_file: &'a dyn Fn(&Path) -> bool,
 }
 
 /// What a scan holds from one file to the next.
@@ -785,11 +804,10 @@ impl Held {
     }
 
     /// Read one file, and the files inside it when it is an archive: they are
-    /// read as if they lay on disk. `name` is its path below the root, and
-    /// `path` the one on disk, where there is one.
+    /// read as if they lay on disk.
     fn file(
         &mut self,
-        (name, path): (&str, Option<&Path>),
+        place: &Place<'_>,
         view: &mut FileView,
         archives: bool,
         cx: &Ctx<'_>,
@@ -805,9 +823,9 @@ impl Held {
             unreadable_cap: cx.limits.max_unreadable_listed,
             holds,
         };
-        if system::is_place(name) {
+        if system::is_place(place.name) {
             if let Ok(Some(content)) = view.full(cx.limits.max_file_bytes) {
-                let found = system::read(name, content, &location);
+                let found = system::read(place.name, content, &location);
                 gathered.system(found);
             }
         }
@@ -821,9 +839,7 @@ impl Held {
                 let mut budget = Budget::of_size(cx.limits, view.size());
                 gathered.read_archive(Input::File(view), kind, 1, &mut budget, cx, recorded)
             });
-            if let Some(path) = path {
-                self.folders.file(path, view, layer);
-            }
+            self.folders.file(place.path, place.is_file, view, layer);
         }
         let read = &mut gathered.facts.bytes_read;
         *read = read.saturating_add(view.bytes_read());
@@ -831,6 +847,15 @@ impl Held {
         if self.folders.is_empty() && held > self.room.most_held() / 2 {
             self.put_into(inventory);
         }
+    }
+
+    /// The end of a root: the images that are folders in it get their marks, and
+    /// what was held goes into the inventory.
+    fn end_of_root(&mut self, inventory: &mut Inventory, unreadable_cap: usize) {
+        for list in std::mem::take(&mut self.folders).finish(&mut self.assets) {
+            inventory.scan.add_partly_read(&list, unreadable_cap);
+        }
+        self.put_into(inventory);
     }
 
     /// Put the finds that were held into the inventory, where equal ones become
@@ -982,10 +1007,14 @@ pub fn scan_with(
                         return true;
                     }
                 };
-                let names = (entry.rel.as_str(), Some(entry.abs.as_path()));
+                let place = Place {
+                    name: &entry.rel,
+                    path: &entry.abs,
+                    is_file: &|path| path.symlink_metadata().is_ok_and(|m| m.is_file()),
+                };
                 let results = (facts, &mut inventory);
                 held.file(
-                    names,
+                    &place,
                     &mut view,
                     options.archives,
                     &cx,
@@ -996,10 +1025,7 @@ pub fn scan_with(
             },
         )?;
         inventory.scan = scan_facts;
-        for list in std::mem::take(&mut held.folders).finish(&mut held.assets) {
-            inventory.scan.add_partly_read(&list, unreadable_cap);
-        }
-        held.put_into(&mut inventory);
+        held.end_of_root(&mut inventory, unreadable_cap);
     }
     held.finish(&mut inventory, options);
     Ok(inventory)
@@ -1091,6 +1117,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let zip = crate::archive::testing::zip_stored(&[("in/a.pub", key_line().as_bytes())]);
         let files = [
+            ("src/a/b.py", b"import hashlib\nhashlib.md5(b'')\n".to_vec()),
             ("src/a.py", b"import hashlib\nhashlib.md5(b'')\n".to_vec()),
             ("app.pyz", zip),
             (".ssh/config", b"Host a\nCiphers 3des-cbc\n".to_vec()),
@@ -1122,6 +1149,12 @@ mod tests {
             )
         };
         assert_eq!(facts(&given), facts(&on_disk));
+        // Of many places of one thing the first ones are listed.
+        let mut options = options();
+        options.limits.max_occurrences = 1;
+        let on_disk = scan(&[dir.path().to_path_buf()], &options).unwrap();
+        let given = scan_given("site", files.to_vec(), &options, &mut |_, _| {});
+        assert_eq!(all_places(&given), all_places(&on_disk));
     }
 
     /// The limits hold for files that are given, too.
@@ -1134,6 +1167,40 @@ mod tests {
         let inv = scan_given("site", files.collect(), &options, &mut |_, _| {});
         assert!(inv.scan.limits_hit.contains(hit::ENTRIES));
         assert_eq!((places(&inv).len(), inv.scan.files_examined), (2, 3));
+    }
+
+    /// The files are counted that are given, not those inside an archive.
+    #[test]
+    fn a_scan_of_given_files_reads_as_many_as_it_may() {
+        let mut options = options();
+        let key = key_line().into_bytes();
+        let zip = [("1", &b""[..]), ("2", b""), ("a.pub", &key)];
+        let zip = crate::archive::testing::zip_stored(&zip);
+        let files = [("a.zip", zip), ("b.pub", key.clone()), ("c.pub", key)];
+        let files = files.map(|(name, content)| Given::held(name, content));
+        let all = ["a.zip!/a.pub", "b.pub", "c.pub"];
+        for most in 1..=3 {
+            options.limits.max_files = most as u64;
+            let inv = scan_given("site", files.to_vec(), &options, &mut |_, _| {});
+            assert_eq!(places(&inv), all[..most]);
+            assert_eq!(inv.scan.limits_hit.contains(hit::FILES), most < 3);
+        }
+    }
+
+    /// A browser is not always allowed to open what is in a folder.
+    #[test]
+    fn what_could_not_be_opened_is_said() {
+        let closed = Given {
+            name: "ssl/private".to_string(),
+            content: Err("no permission".to_string()),
+        };
+        let files = vec![Given::held("a.pub", key_line().into_bytes()), closed];
+        let inv = scan_given("etc", files, &options(), &mut |_, _| {});
+        assert_eq!((places(&inv).len(), inv.scan.files_examined), (1, 1));
+        assert!(inv.scan.is_incomplete());
+        let said = inv.scan.unreadable.iter();
+        let said: Vec<_> = said.map(|one| (&*one.path, &*one.reason)).collect();
+        assert_eq!(said, [("ssl/private", "no permission")]);
     }
 
     /// A page shows each file as it is read, and which of them hold something.
