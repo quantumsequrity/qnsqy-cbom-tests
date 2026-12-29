@@ -46,14 +46,15 @@
     </p>
   </section>
 
-  <section class="map" aria-labelledby="what">
-    <div class="field" id="field">
-      <canvas id="squares" role="img" aria-labelledby="what"></canvas>
+  <section class="map">
+    <p class="what" id="what" aria-live="polite"></p>
+    <noscript><p>This page needs JavaScript. The program for your computer does not: npx qnsqy-cbom scan .</p></noscript>
+    <div class="field start" id="field">
+      <canvas id="squares" role="img" aria-labelledby="what" aria-hidden="true"></canvas>
+      <label class="drop" id="drop" for="files" hidden><span>Drop a file here</span></label>
       <p class="tip" id="tip" role="status" hidden></p>
     </div>
-    <p class="what" id="what" aria-live="polite">Loading the scanner, 4 MB</p>
-    <noscript><p>This page needs JavaScript. The program for your computer does not: npx qnsqy-cbom scan .</p></noscript>
-    <ul class="legend">
+    <ul class="legend" id="legend" hidden>
       <li><i class="change"></i>has to change</li>
       <li><i class="keep"></i>other cryptography</li>
       <li><i class="none"></i>none found</li>
@@ -77,16 +78,21 @@
           <option value="markdown">Markdown</option>
         </select>
       </label>
+      <button type="button" class="quiet" id="clear">Clear</button>
     </div>
     <div id="report"></div>
   </section>
 
   <section class="more">
+    <div>
     <h2>How do I know that nothing is sent?</h2>
     <p>Load this page, switch the network off and scan: it works the same. Once loaded, the page also tells your browser to refuse further requests, even to its own server. The source of this page is <a href="https://github.com/quantumsequrity/qnsqy-cbom/tree/main/web">in the repository</a>.</p>
-    <h2>Whole servers, repositories and pipelines</h2>
+    </div>
+    <div>
+    <h2>Servers, repositories and pipelines</h2>
     <p>The program for Linux, macOS and Windows reads more than a browser may: Safari, for example, leaves out the hidden files of a folder. With <code>--deep</code> it also searches binary files for keys and certificates. It is open source, Apache 2.0:</p>
     <pre><code>npx qnsqy-cbom scan .</code></pre>
+    </div>
   </section>
 </main>
 

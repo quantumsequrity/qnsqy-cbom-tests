@@ -6,14 +6,15 @@ const tip = at('tip');
 const what = at('what');
 
 let worker;
-let label = '';
+let label = ''; // the name of what was chosen
+let title = ''; // the same, and that it is an example
 let choice = 0; // the number of the last choice of the visitor
 let waiting = null; // a scan that was asked for before the scanner was there
+let busy = null; // the scan that runs
 let loading = true;
 let ready = false;
-let busy = false;
 let broken = false; // the scanner could not start
-const map = { count: 0, closed: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0 };
+const map = { count: 0, closed: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0, start: true };
 
 // All that the page needs is loaded once. From then on a second policy refuses
 // every further request, and the page works on when the network is gone. The
@@ -66,9 +67,10 @@ async function begin() {
   }
 }
 
-// A new worker takes the place of one that runs or has stopped.
+// A new worker takes the place of one that runs or has stopped. What the old
+// one held is gone.
 function again() {
-  busy = false;
+  busy = null;
   worker.terminate();
   begin();
 }
@@ -101,7 +103,7 @@ function plain(name) {
     (mark) => `\\u{${mark.codePointAt(0).toString(16)}}`);
 }
 
-// The line under the squares. What changes all the time is marked as busy: who
+// The line over the squares. What changes all the time is marked as busy: who
 // has the page read aloud hears the end of it.
 function say(text, goesOn = false) {
   what.setAttribute('aria-busy', goesOn);
@@ -110,39 +112,73 @@ function say(text, goesOn = false) {
 function unusable() {
   broken = true;
   waiting = null;
+  field.hidden = at('legend').hidden = true;
   say('The scanner could not start. Load this page again, or use the program for your computer, which does the same: npx qnsqy-cbom scan .');
+}
+
+// A page without a result. At the start, and when there is nothing to scan, the
+// field asks for a file. While a scan runs it has squares and their legend.
+function clear(text, start) {
+  map.count = 0;
+  map.lit.clear();
+  map.start = start;
+  tip.hidden = at('result').hidden = at('part').hidden = true;
+  at('report').shadowRoot?.replaceChildren();
+  field.classList.toggle('start', start);
+  canvas.setAttribute('aria-hidden', start);
+  at('drop').hidden = !start;
+  at('legend').hidden = start;
+  say(text);
+  draw();
 }
 
 // A new choice ends what came before it: a scan that runs or waits, and what is
 // shown. The number says later whether it is still the last one.
-function choose(text) {
+function choose(text, start = false) {
   if (busy) again();
   waiting = null;
-  map.count = 0;
-  map.lit.clear();
-  tip.hidden = true;
-  at('result').hidden = true;
-  at('part').hidden = true;
-  say(text);
-  draw();
+  clear(text, start);
   return choice += 1;
 }
+at('clear').onclick = () => {
+  again();
+  choose('', true);
+  at('files').focus({ preventScroll: true });
+  scrollTo(0, 0);
+};
 
 // A scan: names and contents in the same order.
-function scan(name, names, files) {
+function scan(name, names, files, kind = '') {
   if (broken) { unusable(); return; }
   label = plain(name);
+  title = kind + label;
   say(loading ? `Loading the scanner, 4 MB. Then it reads ${label}` : `Reading ${label}`);
   const task = { label: name, names, files };
   if (ready) send(task); else waiting = task;
 }
 function send(task) {
-  busy = true;
+  busy = task;
   worker.postMessage({ scan: task });
 }
 
+// What a person wants to know first: how many files, and what has to change.
+function sentence({ files, closed, squares }) {
+  const change = squares.filter((one) => one.change).length;
+  const other = squares.length - change;
+  const have = (count) => (files === 1 ? 'It has' : `${count === files ? 'All' : number(count)} of them ${count === 1 ? 'has' : 'have'}`);
+  const read = !closed ? ' read.' : files === 1 ? '. It could not be read.' : `, ${number(closed)} could not be read.`;
+  const all = several(files, 'file');
+  let found = '';
+  if (change) found = `${have(change)} cryptography that has to change${other ? `, ${number(other)} ${other === 1 ? 'has' : 'have'} other cryptography` : ''}.`;
+  else if (other) found = `${have(other)} cryptography. Nothing was found that has to change.`;
+  else if (closed < files) found = 'No cryptography was found.';
+  // The number and its words stay on one line.
+  const first = `${all}${read}`.replaceAll(' ', '\u00a0');
+  return `${title === all ? '' : `${title}, `}${first}\n${found}`;
+}
+
 function done(result) {
-  busy = false;
+  busy = null;
   map.count = result.files;
   map.closed = result.closed;
   map.findings = result.findings;
@@ -150,13 +186,7 @@ function done(result) {
     map.lit.set(at, { path, state: change ? 'change' : 'keep', names });
   }
   draw();
-  const holding = map.lit.size;
-  const parts = [`${label}: ${several(result.files, 'file')}${result.closed ? '' : ' read'}`];
-  if (result.closed) parts.push(`${number(result.closed)} could not be read`);
-  if (holding) parts.push(`${number(holding)} with cryptography`);
-  else if (result.closed < result.files) parts.push('no cryptography found');
-  if (result.findings) parts.push(several(result.findings, 'finding'));
-  say(parts.join(', '));
+  say(sentence(result));
   at('part').hidden = result.whole;
   at('part').textContent = result.ended
     ? 'The scan ended before the last file: the result is as large as it can be in a browser. The program for your computer reads on.'
@@ -166,9 +196,14 @@ function done(result) {
 }
 
 // The report is the program's own page. It stands in a tree of its own, so
-// that its style and that of this page do not touch each other.
+// that its style and that of this page do not touch each other. Here it begins
+// with the findings: the numbers of all things stand beside their list.
 function show(html) {
   const page = new DOMParser().parseFromString(html, 'text/html');
+  const head = (words) => [...page.querySelectorAll('h2')].find((one) => one.textContent.startsWith(words));
+  const [list, standing] = [head('Assets ('), head('Algorithms against')];
+  if (list && standing) list.before(standing, standing.nextElementSibling);
+  list?.after(page.querySelector('.tiles'));
   const host = at('report');
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
@@ -179,18 +214,21 @@ const OURS = `
 :host{display:block;color:var(--ink);font:16px/1.55 var(--text)}
 main{max-width:none;padding:0}
 main>h1,main>.sub{display:none}
-h2{font:400 22px/1.2 var(--display);border:0;margin:40px 0 8px}
+h2{font:400 22px/1.2 var(--display);border:0;margin:36px 0 12px;padding:0}
+.tiles{margin:0}
 .tile{border-radius:0;border-width:0 0 0 3px;background:none}
 .tile b{font:400 30px/1.1 var(--display)}
 @media (max-width:640px){table,tbody,tr,td{display:block}tr:has(th){display:none}td,td.num{border:0;padding:2px 0;text-align:left;white-space:normal}tr{padding:12px 0;border-bottom:1px solid var(--line)}}
 `;
 
-// The result is gone with the scanner that held it.
+// The result is gone with the scanner that held it. A scan that was asked for
+// while the last result was saved goes on.
 function failed(why, saving = false) {
-  at('result').hidden = true;
-  const said = saving ? `The result of ${label} could not be saved` : `The scan of ${label || 'these files'} stopped`;
-  say(`${said}${why ? `: ${why}` : ''}. The program for your computer may do it: npx qnsqy-cbom scan .`);
+  const next = saving && busy;
   again();
+  if (next) { waiting = next; return; }
+  const said = saving ? `The result of ${label} could not be saved` : `The scan of ${label || 'these files'} stopped`;
+  clear(`${said}${why ? `: ${why}` : ''}. The program for your computer may do it: npx qnsqy-cbom scan .`, true);
 }
 
 // Saving
@@ -220,8 +258,8 @@ async function picture() {
   pen.fillStyle = '#fff';
   pen.fillRect(0, 0, 1200, 630);
   // 1,100 pixels hold 31 letters of this size.
-  const letters = [...label];
-  write(letters.length > 31 ? `${letters.slice(0, 18).join('')}...${letters.slice(-10).join('')}` : label, 55, 50, 88);
+  const letters = [...title];
+  write(letters.length > 31 ? `${letters.slice(0, 18).join('')}...${letters.slice(-10).join('')}` : title, 55, 50, 88);
   const files = several(map.count, 'file');
   const holding = map.count === 1 && map.findings ? several(map.findings, 'finding') : `${number(map.lit.size)} with cryptography`;
   const nothing = map.closed ? `${number(map.closed)} could not be read` : 'no cryptography found';
@@ -254,7 +292,7 @@ at('format').onchange = (event) => {
 const NOTHING = 'There is no file in it.';
 function chosen(list) {
   const files = [...list];
-  choose(files.length ? '' : NOTHING);
+  choose(files.length ? '' : NOTHING, !files.length);
   if (!files.length) return;
   const names = files.map((file) => file.webkitRelativePath || file.name);
   const top = names[0].split('/')[0];
@@ -316,17 +354,17 @@ addEventListener('drop', async (event) => {
     return mine === choice;
   });
   if (mine !== choice) return;
-  if (!out.some(([, file]) => file instanceof File)) return say(out.length ? 'The browser could not open it. Choose the files instead.' : NOTHING);
+  if (!out.some(([, file]) => file instanceof File)) return clear(out.length ? 'The browser could not open it. Choose the files instead.' : NOTHING, true);
   scan(one ? one.name : `${number(entries.length)} things`, out.map(([name]) => name), out.map(([, file]) => file));
 });
 
 // Examples
 async function example(name) {
   const mine = choose(loading ? 'Loading the scanner, 4 MB' : '');
-  const [title, path] = EXAMPLES[name];
+  const [file, path] = EXAMPLES[name];
   try {
     const { examples } = await loaded;
-    if (mine === choice) scan(title, [path], [examples[name]]);
+    if (mine === choice) scan(file, [path], [examples[name]], 'Example: ');
   } catch {
     unusable();
   }
@@ -377,9 +415,12 @@ function draw() {
   canvas.style.height = `${rows * map.cell}px`;
   const pen = canvas.getContext('2d');
   pen.scale(ratio, ratio);
+  if (map.start) at('drop').style.right = `${wide - map.columns * map.cell + map.cell / 6}px`;
   const colour = getComputedStyle(document.documentElement);
   const [none, keep, change, empty] = ['--none', '--ink', '--change', '--empty'].map((name) => colour.getPropertyValue(name));
   paint(pen, map, rows, { none, keep, change, empty });
+  // At the start the squares are a frame around the line that asks for a file.
+  if (map.start) pen.clearRect(map.cell, map.cell, (map.columns - 2) * map.cell, (rows - 2) * map.cell);
 }
 new ResizeObserver(draw).observe(field);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
@@ -410,5 +451,5 @@ canvas.onpointermove = canvas.onpointerdown = (event) => {
 canvas.onpointerleave = (event) => { if (event.pointerType === 'mouse') tip.hidden = true; };
 addEventListener('pointerdown', (event) => { if (event.target !== canvas) tip.hidden = true; });
 
+clear('', true);
 begin();
-example('image');
