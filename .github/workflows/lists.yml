@@ -1,0 +1,21 @@
+name: lists
+on:
+  push:
+    branches: [lists-try]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: the public example lists, looked at by CycloneDX's own program
+        run: |
+          curl -fsSLo cyclonedx https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64
+          chmod +x cyclonedx; sha256sum cyclonedx; ./cyclonedx --version
+          git clone -q --depth 1 https://github.com/quantumsequrity/cbom-examples lists
+          git -C lists log -1 --format=%h
+          bad=0
+          for f in $(find lists -name '*.cbom.json' | sort); do
+            echo "== $f"; ./cyclonedx validate --input-file "$f" --input-version v1_7 --fail-on-errors || bad=1
+          done
+          exit $bad
