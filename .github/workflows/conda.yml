@@ -2,20 +2,18 @@
 name: conda
 on:
   push:
-    branches: [conda]
+    branches: [conda-arm]
 permissions:
   contents: read
 jobs:
   build:
-    name: ${{ matrix.config }}
+    name: ${{ matrix.config }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, config: linux64, env: linux}
-          - {os: macos-latest, config: osx_arm64, env: osx}
-          - {os: macos-15-intel, config: osx64, env: osx}
-          - {os: windows-latest, config: win64, env: win}
+          - {os: macos-14, config: osx_arm64, env: osx}
+          - {os: macos-26, config: osx_arm64, env: osx}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
