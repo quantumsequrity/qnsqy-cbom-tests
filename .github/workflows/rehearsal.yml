@@ -11,8 +11,8 @@ permissions:
   actions: read
 
 env:
-  COMMIT: "4110e4f"
-  MACOS_RUN: "52514697245"
+  COMMIT: "9131073"
+  MACOS_RUN: "52519307005"
 
 jobs:
   build:
@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for _ in $(seq 150); do
-            [ "$(gh run view "$MACOS_RUN" -R "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[]|select(.name=="build")|.status')" = completed ] && break
+            [ "$(gh run view "$MACOS_RUN" -R "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[]|select(.name=="compare")|.status')" = completed ] && break
             sleep 20
           done
           gh run download "$MACOS_RUN" -R "$GITHUB_REPOSITORY" -n macos -D "$RUNNER_TEMP/macos"
