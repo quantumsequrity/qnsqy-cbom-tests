@@ -8,6 +8,8 @@
 //!   read nothing and report a complete scan of nothing.
 //! - Below the root, symbolic links are counted and not followed.
 //! - Devices, sockets and pipes are counted and not opened.
+//! - A folder whose list only a cloud store holds is recorded as not read: to
+//!   list it would fetch it.
 //! - A folder that cannot be listed, or a file that cannot be read, is
 //!   recorded with the reason and the walk goes on. Only a root that cannot
 //!   be read at all is an error.
@@ -17,6 +19,7 @@
 //!   SSH and OpenPGP keys live.
 
 use crate::error::{Error, Result};
+use crate::fsio::{is_away, AWAY};
 use crate::glob::IgnoreSet;
 use crate::limits::{hit, Limits};
 use crate::model::ScanFacts;
@@ -239,6 +242,9 @@ pub fn walk(
     if !root_meta.is_dir() {
         return Err(neither());
     }
+    if is_away(&root_meta) {
+        return Err(Error::Refused(format!("{}: {AWAY}", root.display())));
+    }
     let root_device = device_of(&root_meta);
     let inside = real_root(root, &root_meta);
     // Depth-first with an explicit stack: a deep tree cannot overflow the
@@ -349,6 +355,15 @@ pub fn walk(
                 }
                 if depth + 1 > limits.max_depth {
                     facts.limits_hit.insert(hit::DEPTH.to_string());
+                    continue;
+                }
+                if is_away(&meta) {
+                    facts.add_unreadable(
+                        &rel,
+                        true,
+                        AWAY.to_string(),
+                        limits.max_unreadable_listed,
+                    );
                     continue;
                 }
                 sub_folders.push(Folder {

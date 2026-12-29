@@ -60,7 +60,7 @@ fn marked_away(marks: u32) -> bool {
     } else {
         0
     };
-    marks & away & 0 != 0
+    marks & away != 0
 }
 
 /// Open a regular file for reading without following a symbolic link.
