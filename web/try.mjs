@@ -112,7 +112,7 @@ try {
   check('no file is missing', !page.missing.length, page.missing.join(', '));
 
   // The picture for others: it is made, and it has its size.
-  const picture = await page.ask(`new Promise((good) => {
+  const picture = (page) => Promise.race([later(5000).then(() => 'none was made'), page.ask(`new Promise((good) => {
     HTMLAnchorElement.prototype.click = () => {};
     const make = URL.createObjectURL;
     URL.createObjectURL = (blob) => {
@@ -121,8 +121,9 @@ try {
     };
     const button = document.getElementById('picture');
     if (button) button.click(); else good('no button for a picture');
-  })`);
-  check('a picture of the result can be saved', picture === 'image/png 1200x630', picture);
+  })`)]);
+  const made = await picture(page);
+  check('a picture of the result can be saved', made === 'image/png 1200x630', made);
 
   // Once the page is loaded nothing can be sent, neither to another place nor
   // to its own server, and not by the scanner either.
@@ -163,6 +164,14 @@ try {
     await page.says(`it says that a folder that is ${how} is empty`, /no file/);
     const shown = await page.ask('!document.getElementById("result").hidden');
     check(`and shows no old result when it was ${how}`, shown === false, shown);
+  }
+
+  const single = join(place, 'etc');
+  await mkdir(join(single, 'ssh'), { recursive: true });
+  await writeFile(join(single, 'ssh', 'sshd_config'), 'Ciphers 3des-cbc\n');
+  for (const [how, give] of [['dropped', page.drop], ['chosen', page.pick]]) {
+    await give(single);
+    await page.says(`a folder with one file that is ${how} has its own name`, /^etc: 1 file read, 1 with cryptography/);
   }
 
   // What may not be opened in a dropped folder is said, and the rest is read.
@@ -208,6 +217,26 @@ try {
   }
   await page.width(1200);
 
+  // The room beside the squares belongs to none of them.
+  await page.choose(`choose(Array.from({ length: 60 }, (_, at) => new File(['ssl_protocols TLSv1;'], at + '.conf')));`);
+  await page.says('sixty files are scanned', /^60 files: 60 files read, 60 with cryptography/);
+  const told = await page.ask(`(() => {
+    const squares = document.getElementById('squares');
+    const { left, right, top } = squares.getBoundingClientRect();
+    return [left + 3, right - 1].map((clientX) => {
+      squares.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY: top + 3, pointerType: 'mouse' }));
+      return document.getElementById('tip').hidden ? 'nothing' : 'a text';
+    }).join(', ');
+  })()`);
+  check('a text is shown over a square, and not beside it', told === 'a text, nothing', told);
+
+  // When the scanner stops while a result is saved, the result is gone, too.
+  await page.askScanner('found = { write() { throw new Error("no room"); }, free() {} }; 0');
+  await page.ask('document.querySelector("[data-save=cyclonedx]").click()');
+  await page.says('it says that a result could not be saved', /could not be saved: no room/);
+  const left = await page.ask('document.getElementById("result").hidden');
+  check('and shows no result that nobody can save', left === true, left);
+
   // A window without any width does not stop the page.
   const narrow = page.ask(`(async () => {
     const field = document.getElementById('field');
@@ -227,6 +256,12 @@ try {
     document.querySelector('[data-example=nginx]').click();
     choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
   await early.says('while the page loads, the last choice counts', /^sshd_config: 1 file read/);
+
+  // The letters are only an ornament.
+  const plain = await visit({ lacks: /\.woff2$/ });
+  await plain.says('it works without its letters', /^shop-image\.tar: 9 files read/);
+  const simple = await picture(plain);
+  check('and a picture can be saved without them', simple === 'image/png 1200x630', simple);
 
   // When the scanner cannot be loaded, the page says so, also after a choice.
   const without = await visit({ lacks: /\.wasm$/ });

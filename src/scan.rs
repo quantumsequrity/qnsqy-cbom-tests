@@ -669,9 +669,10 @@ pub fn scan(roots: &[PathBuf], options: &ScanOptions) -> Result<Inventory> {
 /// A file that is handed to [`scan_given`].
 #[derive(Debug, Clone)]
 pub struct Given {
-    /// Its path below the folder that is scanned, with `/` between the folders
+    /// Its path below the folder that is scanned, with `/` between the folders.
+    /// The name of a folder that could not be opened ends with `/`
     pub name: String,
-    /// Its content. For a file or a folder that could not be opened, the reason
+    /// Its content, or the reason why it could not be opened
     pub content: std::result::Result<Rc<dyn ReadAt>, String>,
 }
 
@@ -722,7 +723,12 @@ pub fn scan_given(
     let mut held = Held::new(room);
     let names: HashSet<PathBuf> = files.iter().map(|file| (&file.name).into()).collect();
     files.sort_by(|one, other| walk::order(&one.name, &other.name));
-    for (seen, Given { name, content }) in (0..).zip(files) {
+    let mut seen = 0;
+    for Given { name, content } in files {
+        if let (Some(folder), Err(why)) = (name.strip_suffix('/'), &content) {
+            facts.add_unreadable(folder, true, why.clone(), limits.max_unreadable_listed);
+            continue;
+        }
         if seen >= limits.max_files {
             facts.limits_hit.insert(hit::FILES.to_string());
             break;
@@ -730,15 +736,10 @@ pub fn scan_given(
         if walk::ended(limits, &mut facts) {
             break;
         }
-        let content = match content {
-            Ok(content) => content,
-            Err(why) => {
-                facts.add_unreadable(&name, true, why, limits.max_unreadable_listed);
-                continue;
-            }
-        };
+        seen += 1;
         facts.files_examined = facts.files_examined.saturating_add(1);
-        match FileView::over(&name, content, limits) {
+        let over = |content| FileView::over(&name, content, limits).map_err(|e| e.reason());
+        match content.and_then(over) {
             Ok(mut view) => {
                 view.lies_at(format!("{label}/{name}"));
                 let place = Place {
@@ -749,7 +750,7 @@ pub fn scan_given(
                 let results = (&mut facts, &mut inventory);
                 held.file(&place, &mut view, options.archives, &cx, results, holds);
             }
-            Err(e) => facts.add_unreadable(&name, false, e.reason(), limits.max_unreadable_listed),
+            Err(why) => facts.add_unreadable(&name, false, why, limits.max_unreadable_listed),
         }
     }
     inventory.scan = facts;
@@ -1187,20 +1188,27 @@ mod tests {
         }
     }
 
-    /// A browser is not always allowed to open what is in a folder.
+    /// A browser is not always allowed to open what is in a folder. A folder
+    /// does not count as a file.
     #[test]
     fn what_could_not_be_opened_is_said() {
-        let closed = Given {
-            name: "ssl/private".to_string(),
+        let closed = |name: &str| Given {
+            name: name.to_string(),
             content: Err("no permission".to_string()),
         };
-        let files = vec![Given::held("a.pub", key_line().into_bytes()), closed];
-        let inv = scan_given("etc", files, &options(), &mut |_, _| {});
-        assert_eq!((places(&inv).len(), inv.scan.files_examined), (1, 1));
-        assert!(inv.scan.is_incomplete());
+        let mut files = vec![closed("ssl/private/"), closed("b.key")];
+        files.push(Given::held("c.pub", key_line().into_bytes()));
+        let mut options = options();
+        options.limits.max_files = 2;
+        let inv = scan_given("etc", files, &options, &mut |_, _| {});
+        assert_eq!((places(&inv).len(), inv.scan.files_examined), (1, 2));
+        assert!(inv.scan.is_incomplete() && inv.scan.limits_hit.is_empty());
         let said = inv.scan.unreadable.iter();
-        let said: Vec<_> = said.map(|one| (&*one.path, &*one.reason)).collect();
-        assert_eq!(said, [("ssl/private", "no permission")]);
+        let said: Vec<_> = said
+            .map(|one| (&*one.path, one.folder, &*one.reason))
+            .collect();
+        let why = "no permission";
+        assert_eq!(said, [("b.key", false, why), ("ssl/private", true, why)]);
     }
 
     /// A page shows each file as it is read, and which of them hold something.
