@@ -17,14 +17,10 @@ front() { events "set frontmost of process \"$1\" to true"; sleep 1; }
 sleep 1; within 30 open -a Safari http://127.0.0.1:8080/; sleep 12; front Safari
 events 'tell process "Safari" to set position of window 1 to {0, 40}'; events 'tell process "Safari" to set size of window 1 to {1200, 900}'; sleep 3; shot 0-start
 choose() { # <x, y of the button> <path> <all?> <name> <seconds>
-  front Safari; ./drag $1; sleep 5
-  events 'keystroke "g" using {command down, shift down}'; sleep 2; events "keystroke \"$2\""; sleep 2; shot "$4-a"; events 'key code 36'; sleep 3
+  front Safari; for close in 1 2; do events 'key code 53'; sleep 1; done; ./drag $1; sleep 5
+  events 'keystroke "g" using {command down, shift down}'; sleep 3; printf %s "$2" | pbcopy; events 'keystroke "a" using command down'; events 'keystroke "v" using command down'; sleep 3; shot "$4-a"; events 'key code 36'; sleep 3
   [ "$3" = all ] && { events 'keystroke "a" using command down'; sleep 2; }; shot "$4-b"; events 'key code 36'; sleep "$5"; shot "$4-c"
 }
-choose "124 503" "$PWD/one/nginx.conf" one 1-one 4
-mkdir -p keys/few; cp keys/1?.pub keys/few/; choose "124 503" "$PWD/keys/few/10.pub" all 2-many 12
-choose "124 503" "$PWD/one/system.tar" one 3-large 45
-choose "284 503" "$PWD/folder" one 4-folder 5
 mkdir -p drop-keys drop-large drop-file; cp -R keys drop-keys/; mv one/system.tar drop-large/; cp one/nginx.conf drop-file/
 drop() { # <folder that holds one thing> <name> <seconds>
   open "$PWD/$1"; sleep 4; front Finder
@@ -35,4 +31,8 @@ drop drop-file 5-file 5
 drop drop 6-folder 5
 drop drop-keys 7-many 12
 drop drop-large 8-large 45
+choose "124 503" "$PWD/one/nginx.conf" one 1-one 4
+mkdir -p keys/few; cp keys/1?.pub keys/few/; choose "124 503" "$PWD/keys/few/10.pub" all 2-many 12
+choose "124 503" "$PWD/drop-large/system.tar" one 3-large 45
+choose "284 503" "$PWD/folder" one 4-folder 5
 kill $server
