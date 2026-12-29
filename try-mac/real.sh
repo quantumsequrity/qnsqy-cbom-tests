@@ -17,27 +17,22 @@ front() { events "set frontmost of process \"$1\" to true"; sleep 1; }
 sleep 1; within 30 open -a Safari http://127.0.0.1:8080/; sleep 12; front Safari
 events 'tell process "Safari" to set position of window 1 to {0, 40}'; events 'tell process "Safari" to set size of window 1 to {1200, 900}'; sleep 3; shot 0-start
 choose() { # <x, y of the button> <path> <all?> <name> <seconds>
-  front Safari; events "click at {$1}" | cut -c1-80; sleep 4
+  front Safari; ./drag $1; sleep 5
   events 'keystroke "g" using {command down, shift down}'; sleep 2; events "keystroke \"$2\""; sleep 2; shot "$4-a"; events 'key code 36'; sleep 3
   [ "$3" = all ] && { events 'keystroke "a" using command down'; sleep 2; }; shot "$4-b"; events 'key code 36'; sleep "$5"; shot "$4-c"
 }
-choose "124, 523" "$PWD/one/nginx.conf" one 1-one 4
-choose "124, 523" "$PWD/keys/" all 2-many 12
-choose "124, 523" "$PWD/one/system.tar" one 3-large 45
-choose "284, 523" "$PWD/folder" one 4-folder 5
-open "$PWD/drop"; sleep 4; front Finder
-events 'tell process "Finder" to set position of window 1 to {1210, 40}'; events 'tell process "Finder" to set size of window 1 to {700, 500}'; sleep 2; shot 5-drop-a
-at=$(events 'tell process "Finder"
-  repeat with one in (entire contents of window 1)
-    try
-      if (value of one is "dropme") or (name of one is "dropme") then
-        set {x, y} to position of one
-        set {w, h} to size of one
-        return "" & (x + w div 2) & " " & (y + h div 2)
-      end if
-    end try
-  end repeat
-  return "not seen"
-end tell'); echo "the folder lies at: $at"
-case "$at" in [0-9]*) ./drag $at 600 700; sleep 6; shot 5-drop-b;; esac
+choose "124 523" "$PWD/one/nginx.conf" one 1-one 4
+choose "124 523" "$PWD/keys/" all 2-many 12
+choose "124 523" "$PWD/one/system.tar" one 3-large 45
+choose "284 523" "$PWD/folder" one 4-folder 5
+mkdir -p drop-keys drop-large drop-file; cp -R keys drop-keys/; mv one/system.tar drop-large/; cp one/nginx.conf drop-file/
+drop() { # <folder that holds one thing> <name> <seconds>
+  open "$PWD/$1"; sleep 4; front Finder
+  events 'tell process "Finder" to set position of window 1 to {1210, 40}'; events 'tell process "Finder" to set size of window 1 to {700, 500}'; sleep 2
+  ./drag 1430 140 600 700; sleep "$3"; shot "$2"
+}
+drop drop-file 5-file 5
+drop drop 6-folder 5
+drop drop-keys 7-many 12
+drop drop-large 8-large 45
 kill $server
