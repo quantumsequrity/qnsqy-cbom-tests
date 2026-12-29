@@ -3,7 +3,7 @@
 # own OpenSSL library and its own defaults (probe/probe.c), without a network.
 set -uo pipefail
 part=$1; mkdir -p out/live; here=$PWD
-timeout 300 docker run --rm -v "$here/probe:/p" debian:11 sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y gcc libc6-dev >/dev/null 2>&1 && gcc -O1 -Wall -Wno-unused -o /p/glibc /p/probe.c -ldl' || exit 1
+timeout 300 docker run --rm -v "$here/probe:/p" debian:12 sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y gcc libc6-dev >/dev/null && gcc -O1 -Wall -Wno-unused -o /p/glibc /p/probe.c -ldl' || exit 1
 timeout 300 docker run --rm -v "$here/probe:/p" alpine:3.18 sh -c 'apk add -q gcc musl-dev && gcc -O1 -Wall -Wno-unused -o /p/musl /p/probe.c' || exit 1
 i=-1; bad=0
 while IFS=$'\t' read -r name digest libs; do
