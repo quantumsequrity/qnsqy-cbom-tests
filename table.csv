@@ -1,0 +1,6 @@
+rank,image,tag,digest,made,system,openssl,tls_group
+4,busybox,latest,sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5,2026-05-13,,,
+5,alpine,latest,sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e,2026-12-16,,,
+7,ubuntu,latest,sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd,1970-01-01,,,
+20,debian,latest,sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c,2026-12-18,,,
+30,amazonlinux,latest,sha256:e07470f44106801bb05869f234fb902712e1aaf5dc6c55d57bfe0c098caab92c,2026-12-26,,,

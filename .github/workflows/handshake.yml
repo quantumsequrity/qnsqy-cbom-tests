@@ -1,0 +1,28 @@
+name: handshake
+on:
+  push:
+    branches: [handshake]
+permissions:
+  contents: read
+jobs:
+  handshake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir out
+          ( time ./handshake.sh nginx debian:12 alpine amazonlinux:2023 hello-world mysql redhat/ubi9 redhat/ubi10 node:lts-slim kong nats couchbase ubuntu:24.04 no-such-image-of-ours ) > out/list 2>&1 || echo "code $?" >> out/list
+          { head -1 table.csv; sed -n '2,6p' table.csv; } > five.csv
+          ./handshake.sh --csv five.csv >> out/list 2>&1 || echo "code $?" >> out/list
+          openssl enc -aes-256-ctr -pbkdf2 -iter 200000 -salt -pass env:STUDY_KEY -in out/list -out out/list.enc && rm out/list
+        env:
+          STUDY_KEY: ${{ secrets.STUDY_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: handshake
+          path: out/list.enc
+          retention-days: 14
