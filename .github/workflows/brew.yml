@@ -1,0 +1,55 @@
+name: brew
+on:
+  push:
+    branches: [rehearsal-brew]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  brew:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15, macos-latest]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: release-1.1.0
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release
+          path: from-build
+          run-id: 52526208255
+          github-token: ${{ github.token }}
+      - run: |
+          set -x
+          tar -xf from-build/release.tar
+          command -v brew > /dev/null || [ -x /home/linuxbrew/.linuxbrew/bin/brew ] || { echo "no Homebrew on this machine"; exit 0; }
+          eval "$( (command -v brew > /dev/null && brew shellenv) || /home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap-new --no-git try/local
+          place="$(brew --repository try/local)/Formula"
+          cp release/qnsqy-cbom.rb "$place/"
+          brew trust try/local || true
+          # With the addresses of the release: which version does Homebrew read?
+          brew info --json=v2 --formula try/local/qnsqy-cbom > info.json
+          python3 -c 'import json; f = json.load(open("info.json"))["formulae"][0]; print(f["versions"], f["urls"]["stable"]); assert f["versions"]["stable"] == "1.1.0"'
+          brew audit --strict --formula try/local/qnsqy-cbom || echo "AUDIT HAS A FINDING"
+          # The files are not on GitHub yet, so they come from this machine.
+          (cd release && python3 -m http.server 8123 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          sleep 2
+          sed -i.bak -e "s|https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.1.0|http://127.0.0.1:8123|" -e 's|^  license "Apache-2.0"|  version "1.1.0"\n  license "Apache-2.0"|' "$place/qnsqy-cbom.rb"
+          rm "$place/qnsqy-cbom.rb.bak"
+          grep -n 'version\|url' "$place/qnsqy-cbom.rb"
+          brew install --formula try/local/qnsqy-cbom
+          brew test try/local/qnsqy-cbom
+          "$(brew --prefix)/bin/qnsqy-cbom" --version
+          "$(brew --prefix)/bin/qnsqy-cbom" scan docs/samples --quiet --output from-brew.json
+          "$(brew --prefix)/bin/qnsqy-cbom" validate from-brew.json
+          ls -l "$(brew --prefix)/share/man/man1/qnsqy-cbom.1"
+          brew uninstall qnsqy-cbom
