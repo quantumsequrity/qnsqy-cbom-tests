@@ -483,7 +483,7 @@ try {
   await without.says('it says so again after a choice', /could not start/);
   await without.ask(`{
     const legend = document.getElementById('legend');
-    new MutationObserver(() => { if (!legend.hidden) legend.dataset.seen = 'seen'; }).observe(legend, { attributes: true });
+    new MutationObserver(() => { if (!legend.hidden) legend.dataset.seen = 'seen'; }).observe(legend, { attributeFilter: ['hidden'] });
   }`);
   await without.drop(single);
   await later(300);
