@@ -1,6 +1,6 @@
-// try.mjs: open the page in Chrome as a visitor does, and look whether it scans,
-// whether nothing can be sent, whether it works when the network is gone, and
-// what it says when a part of it is missing.
+// try.mjs: open the page in Chrome as a visitor does, and look whether it waits
+// for a file, whether it scans, whether nothing can be sent, whether it works
+// when the network is gone, and what it says when a part of it is missing.
 // Needs Node.js 22 and Google Chrome or Chromium.
 //
 // Usage: node web/try.mjs [folder of the page]
@@ -73,14 +73,14 @@ try {
       line.send(JSON.stringify({ id, method, params, sessionId }));
     });
     // Run lines in the page, or in the worker.
-    const run = async (expression, sessionId) => (await call('Runtime.evaluate', { expression, awaitPromise: true }, sessionId)).result;
+    const run = async (expression, sessionId) => (await call('Runtime.evaluate', { expression, awaitPromise: true }, sessionId))?.result ?? {};
     const ask = async (expression) => (await run(expression)).value;
     const askScanner = async (expression) => (await run(expression, scanner)).value;
     // Wait until the page says what is wanted about the scan.
     const says = async (name, wanted) => {
       let now = '';
       for (const end = Date.now() + 20000; Date.now() < end && !wanted.test(now); await later(100)) {
-        now = (await ask('document.getElementById("what")?.textContent')) ?? '';
+        now = ((await ask('document.getElementById("what")?.textContent')) ?? '').replaceAll('\u00a0', ' ');
       }
       check(name, wanted.test(now), now);
     };
@@ -97,7 +97,7 @@ try {
     })()`);
     // Choose a folder of this computer, and drop one on the page.
     const pick = async (path) => call('DOM.setFileInputFiles', { files: [path], objectId: (await run('document.getElementById("folder")')).objectId });
-    const width = (wide) => call('Emulation.setDeviceMetricsOverride', { width: wide, height: 900, deviceScaleFactor: 1, mobile: false });
+    const width = (wide, high = 900) => call('Emulation.setDeviceMetricsOverride', { width: wide, height: high, deviceScaleFactor: 1, mobile: false });
     const drop = async (path, items = []) => {
       const data = { items, files: path ? [path] : [], dragOperationsMask: 1 };
       for (const type of ['dragEnter', 'dragOver', 'drop']) await call('Input.dispatchDragEvent', { type, x: 300, y: 300, data });
@@ -107,9 +107,59 @@ try {
     return { ...server, ask, askScanner, says, choose, pick, drop, width };
   }
 
+  // A page without a result: no square stands for a file, nothing can be saved,
+  // no number is shown, and one line asks for a file.
+  const fresh = (page) => page.ask(`(() => {
+    const seen = (one) => one.checkVisibility();
+    const squares = document.getElementById('squares');
+    const { data } = squares.getContext('2d').getImageData(0, 0, squares.width, squares.height);
+    const colours = new Set();
+    for (let at = 0; at < data.length; at += 4) if (data[at + 3]) colours.add(data.slice(at, at + 3).join('.'));
+    const there = [...document.querySelectorAll('.save, .legend, .part, #report')].filter(seen).map((one) => one.className || one.id);
+    if (colours.size > 1) there.push(colours.size - 1 + ' colours of files');
+    const text = document.getElementById('what').textContent;
+    if (text) there.push(text);
+    const asks = [...document.querySelectorAll('.field')].filter(seen).map((one) => one.innerText.trim()).join();
+    return there.concat(asks).join(' | ');
+  })()`);
+  const loaded = async (page) => {
+    for (const end = Date.now() + 20000; Date.now() < end; await later(50)) {
+      if (await page.ask('document.getElementById("version")?.textContent')) return;
+    }
+  };
+  // The number of findings, as the report says it.
+  const findings = (page) => page.ask(`document.getElementById('report').shadowRoot.textContent.match(/Findings \\((\\d+)\\)/)?.[1]`);
+
   const page = await visit();
-  await page.says('the example is scanned', /^shop-image\.tar: 9 files read, \d+ with cryptography, \d+ findings$/);
+  await loaded(page);
+  await later(500);
+  const start = await fresh(page);
+  check('a fresh page has no result, and asks for a file', start === 'Drop a file here', start);
+  for (const [name, wide, high, last] of [['a screen', 1920, 975, '.more'], ['a phone', 390, 844, '.field']]) {
+    await page.width(wide, high);
+    await later(200);
+    const ends = await page.ask(`document.querySelector('${last}').getBoundingClientRect().bottom`);
+    check(`and what matters stands in the first view of ${name}`, ends <= high, `${ends} of ${high}`);
+  }
+  await page.width(1200);
+
+  await page.ask('document.querySelector("[data-example=image]").click()');
+  await page.says('the example is scanned, and called one', /^Example: shop-image\.tar, 9 files read\.\n3 of them have cryptography that has to change\.$/);
   check('no file is missing', !page.missing.length, page.missing.join(', '));
+  const first = await page.ask(`(() => {
+    const report = [...document.getElementById('report').shadowRoot.querySelectorAll('h2')].map((one) => one.textContent.replace(/ \\(.*/, ''));
+    return document.getElementById('what').compareDocumentPosition(document.getElementById('squares')) + ' ' + report[0] + ' ' + report.slice(-2, -1);
+  })()`);
+  check('the sentence stands over the squares, and the findings before the list of all things', first === '4 Findings Assets', first);
+
+  await page.ask('document.getElementById("clear").click()');
+  const cleared = await fresh(page);
+  check('the result can be cleared away', cleared === 'Drop a file here', cleared);
+  let kept;
+  for (const end = Date.now() + 5000; Date.now() < end && kept === undefined; await later(50)) kept = await page.askScanner('String(found)');
+  check('and the scanner does not hold it any more', kept === 'null', kept);
+  await page.ask('document.querySelector("[data-example=image]").click()');
+  await page.says('a scan after that works', /^Example: shop-image\.tar, 9 files read\./);
 
   // The picture for others: it is made, and it has its size.
   const picture = (page) => Promise.race([later(5000).then(() => 'none was made'), page.ask(`new Promise((good) => {
@@ -142,14 +192,16 @@ try {
     await new Promise((later) => setTimeout(later, 100));
     choose(many);
     choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
-  await page.says('it works without the network, and a new choice ends a scan', /^sshd_config: 1 file read, 1 with cryptography, \d+ findings?$/);
+  await page.says('it works without the network, and a new choice ends a scan', /^sshd_config, 1 file read\.\nIt has cryptography that has to change\.$/);
 
   // Small files are read many at a time. Each of these holds another key.
   await page.choose(`
     const key = () => btoa('\\0\\0\\0\\x0bssh-ed25519\\0\\0\\0 ' + String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
     const before = (at) => '# a line\\n'.repeat(at % 9 ? at % 50 : 7200 + at / 9);
     choose(Array.from({ length: 1500 }, (_, at) => new File([before(at), 'ssh-ed25519 ', key(), ' a\\n'], at + '.pub')));`);
-  await page.says('each of many files is read at its place', /^1,500 files: 1,500 files read, 1,500 with cryptography, 1,500 findings$/);
+  await page.says('each of many files is read at its place', /^1,500 files read\.\nAll of them have cryptography that has to change\.$/);
+  const each = await findings(page);
+  check('and each of them has a finding', each === '1500', each);
 
   // Folders, dropped and chosen. One without a file takes the last result away.
   const [folder, empty] = [join(place, 'server'), join(place, 'empty')];
@@ -159,11 +211,11 @@ try {
   await writeFile(join(folder, 'nginx.conf'), 'ssl_protocols TLSv1;\n');
   for (const [how, give] of [['dropped', page.drop], ['chosen', page.pick]]) {
     await give(folder);
-    await page.says(`a folder that is ${how} is scanned`, /^server: 2 files read, 2 with cryptography, \d+ findings$/);
+    await page.says(`a folder that is ${how} is scanned`, /^server, 2 files read\.\nAll of them have cryptography that has to change\.$/);
     await give(empty);
     await page.says(`it says that a folder that is ${how} is empty`, /no file/);
-    const shown = await page.ask('!document.getElementById("result").hidden');
-    check(`and shows no old result when it was ${how}`, shown === false, shown);
+    const shown = await fresh(page);
+    check(`and shows no old result when it was ${how}`, shown === 'There is no file in it. | Drop a file here', shown);
   }
 
   const single = join(place, 'etc');
@@ -171,7 +223,7 @@ try {
   await writeFile(join(single, 'ssh', 'sshd_config'), 'Ciphers 3des-cbc\n');
   for (const [how, give] of [['dropped', page.drop], ['chosen', page.pick]]) {
     await give(single);
-    await page.says(`a folder with one file that is ${how} has its own name`, /^etc: 1 file read, 1 with cryptography/);
+    await page.says(`a folder with one file that is ${how} has its own name`, /^etc, 1 file read\.\nIt has cryptography/);
   }
 
   // What may not be opened in a dropped folder is said, and the rest is read.
@@ -182,12 +234,12 @@ try {
     await writeFile(file, 'Ciphers 3des-cbc\n');
     for (const closed of [inside, file]) await chmod(closed, 0);
     await page.drop(folder);
-    await page.says('a folder with closed parts is scanned', /^server: 3 files, 2 could not be read, 2 with cryptography, \d+ findings$/);
+    await page.says('a folder with closed parts is scanned', /^server, 3 files, 2 could not be read\.\n2 of them have cryptography that has to change\.$/);
     const said = await page.ask(`!document.getElementById('part').hidden
       && ['etc/private', 'etc/ssh/key'].every((name) => document.getElementById('report').shadowRoot.textContent.includes(name))`);
     check('and the closed parts are said', said === true, said);
     await page.drop(file);
-    await page.says('a closed file is not called free of cryptography', /^key: 1 file, 1 could not be read$/);
+    await page.says('a closed file is not called free of cryptography', /^key, 1 file\. It could not be read\.\n$/);
     await chmod(inside, 0o700);
   }
 
@@ -201,13 +253,13 @@ try {
 
   // A name with marks that turn the text behind them cannot deceive.
   await page.choose(`choose([new File(['Ciphers 3des-cbc'], 'sshd_config\\u202egnp.exe')]);`);
-  await page.says('marks in a name that turn text are written out', /^sshd_config\\u\{202e\}gnp\.exe: 1 file read/);
+  await page.says('marks in a name that turn text are written out', /^sshd_config\\u\{202e\}gnp\.exe, 1 file read/);
 
   // The place of a file in an image is one long word. It is broken, so that the
   // text beside it has room and nothing stands outside the page.
   const long = `${'0123456789abcdef'.repeat(9)}.conf`;
   await page.choose(`choose([new File(['ssl_protocols TLSv1;'], '${long}')]);`);
-  await page.says('a file with a long name is scanned', /^[0-9a-f]+\.conf: 1 file read/);
+  await page.says('a file with a long name is scanned', /^[0-9a-f]+\.conf, 1 file read/);
   for (const wide of [1200, 700, 390]) {
     await page.width(wide);
     const [text, all, over] = await page.ask(`(() => {
@@ -222,7 +274,7 @@ try {
   // Of one thing in many files the report lists a part of the places. The
   // squares of the others say all the same that it has to change.
   await page.choose(`choose(Array.from({ length: 1200 }, (_, at) => new File(['import hashlib\\nhashlib.md5(b"x")\\n'], at + '.py')));`);
-  await page.says('many files with the same thing are scanned', /^1,200 files: 1,200 files read, 1,200 with cryptography, 1 finding$/);
+  await page.says('many files with the same thing are scanned', /^1,200 files read\.\nAll of them have cryptography that has to change\.$/);
   const black = await page.ask(`(() => {
     const squares = document.getElementById('squares');
     const { data } = squares.getContext('2d').getImageData(0, 0, squares.width, squares.height);
@@ -237,13 +289,13 @@ try {
     const key = (at) => btoa('\\0\\0\\0\\x0bssh-ed25519\\0\\0\\0 ' + String(at).padStart(32, '0'));
     const keys = Array.from({ length: 20001 }, (_, at) => 'ssh-ed25519 ' + key(at)).join('\\n');
     choose([new File([keys], 'authorized_keys'), new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
-  await page.says('a result that is full ends the scan', /^2 files: 1 file read, 1 with cryptography/);
+  await page.says('a result that is full ends the scan', /^2 files, 1 file read\.\nIt has cryptography/);
   const full = await page.ask('document.getElementById("part").checkVisibility() && document.getElementById("part").textContent');
   check('and the page says that files are left', /ended before the last file/.test(full), full);
 
   // The room beside the squares belongs to none of them.
   await page.choose(`choose(Array.from({ length: 60 }, (_, at) => new File(['ssl_protocols TLSv1;'], at + '.conf')));`);
-  await page.says('sixty files are scanned', /^60 files: 60 files read, 60 with cryptography/);
+  await page.says('sixty files are scanned', /^60 files read\.\nAll of them have cryptography/);
   const told = await page.ask(`(() => {
     const squares = document.getElementById('squares');
     const { left, right, top } = squares.getBoundingClientRect();
@@ -258,8 +310,15 @@ try {
   await page.askScanner('found = { write() { throw new Error("no room"); }, free() {} }; 0');
   await page.ask('document.querySelector("[data-save=cyclonedx]").click()');
   await page.says('it says that a result could not be saved', /could not be saved: no room/);
-  const left = await page.ask('document.getElementById("result").hidden');
-  check('and shows no result that nobody can save', left === true, left);
+  const left = await fresh(page);
+  check('and shows no result that nobody can save', left.endsWith('npx qnsqy-cbom scan . | Drop a file here'), left);
+  await page.choose(`choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
+  await page.says('a scan after that works', /^sshd_config, 1 file read/);
+  await page.askScanner('found = { write() { throw new Error("no room"); }, free() {} }; 0');
+  await page.choose(`
+    document.querySelector('[data-save=cyclonedx]').click();
+    choose([new File(['ssl_protocols TLSv1;'], 'nginx.conf')]);`);
+  await page.says('a choice that is made while a result is saved is scanned', /^nginx\.conf, 1 file read/);
 
   // A window without any width does not stop the page.
   const narrow = page.ask(`(async () => {
@@ -279,11 +338,13 @@ try {
   await early.choose(`
     document.querySelector('[data-example=nginx]').click();
     choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
-  await early.says('while the page loads, the last choice counts', /^sshd_config: 1 file read/);
+  await early.says('while the page loads, the last choice counts', /^sshd_config, 1 file read/);
 
   // The letters are only an ornament.
   const plain = await visit({ lacks: /\.woff2$/ });
-  await plain.says('it works without its letters', /^shop-image\.tar: 9 files read/);
+  await loaded(plain);
+  await plain.ask('document.querySelector("[data-example=image]").click()');
+  await plain.says('it works without its letters', /^Example: shop-image\.tar, 9 files read/);
   const simple = await picture(plain);
   check('and a picture can be saved without them', simple === 'image/png 1200x630', simple);
 
