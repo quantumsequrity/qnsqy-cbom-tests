@@ -345,6 +345,16 @@ impl Inside<'_, '_, '_> {
         !matches!(self.kind, Gzip | Zstandard | Compress)
     }
 
+    /// Record a file that could not be read. It counts among the files, like
+    /// one on a disk that nobody may open.
+    fn not_read(&mut self, name: &str, error: &Error) {
+        let facts = &mut self.gathered.facts;
+        facts.files_examined = facts.files_examined.saturating_add(1);
+        let location = format!("{}!/{name}", self.outer);
+        self.gathered
+            .unreadable(&location, error, &mut Recorded::default());
+    }
+
     /// Open an archive that was found in this one.
     fn open(
         &mut self,
@@ -441,10 +451,7 @@ impl archive::Visitor for Inside<'_, '_, '_> {
                 let read = self.examine(name, inner, budget);
                 budget.bytes = budget.bytes.saturating_sub(read);
             }
-            Err(e) => {
-                let recorded = &mut Recorded::default();
-                self.gathered.unreadable(&location, &e, recorded);
-            }
+            Err(e) => self.not_read(name, &e),
         }
     }
 
@@ -470,10 +477,8 @@ impl archive::Visitor for Inside<'_, '_, '_> {
     }
 
     fn damaged(&mut self, name: &str) {
-        let location = format!("{}!/{name}", self.outer);
         let error = Error::invalid("disk image", "this file is damaged in it");
-        let recorded = &mut Recorded::default();
-        self.gathered.unreadable(&location, &error, recorded);
+        self.not_read(name, &error);
     }
 
     fn large(&mut self, name: &str, content: &mut dyn Read, budget: &mut Budget) -> bool {
@@ -1204,6 +1209,8 @@ mod tests {
         options.limits.max_files = 2;
         let inv = scan_given("etc", files, &options, &mut |_, _, _| {});
         assert_eq!((places(&inv).len(), inv.scan.files_examined), (1, 2));
+        let closed = (inv.scan.unreadable_total, inv.scan.unreadable_folders);
+        assert_eq!(closed, (2, 1));
         assert!(inv.scan.is_incomplete() && inv.scan.limits_hit.is_empty());
         let said = inv.scan.unreadable.iter();
         let said: Vec<_> = said
@@ -1211,6 +1218,22 @@ mod tests {
             .collect();
         let why = "no permission";
         assert_eq!(said, [("b.key", false, why), ("ssl/private", true, why)]);
+    }
+
+    /// A file that is damaged in a disk image counts among the files, like one
+    /// on a disk that nobody may open.
+    #[test]
+    fn a_damaged_file_of_a_disk_image_counts_as_a_file() {
+        let key = key_line().into_bytes();
+        let files = ["a.pub", "b.pub", "c.pub"].map(|name| (name, &*key));
+        let mut image = crate::archive::volume_of(&files);
+        // The second file has no type any more, in the 12th inode of the table.
+        image[3 * 1024 + 11 * 128..][..2].fill(0);
+        let files = vec![Given::held("disk.img", image)];
+        let inv = scan_given("disk.img", files, &options(), &mut |_, _, _| {});
+        assert_eq!(places(&inv), ["disk.img!/a.pub", "disk.img!/c.pub"]);
+        assert_eq!(inv.scan.unreadable[0].path, "disk.img!/b.pub");
+        assert_eq!((inv.scan.files_examined, inv.scan.unreadable_total), (4, 1));
     }
 
     /// A page shows each file as it is read, and which of them hold something.

@@ -22,8 +22,10 @@ const check = (name, right, said) => {
 
 // The page on an address of this computer. The files that `lacks` names are
 // missing there, those that `slow` names take a second, and those that `other`
-// names are of another version of the page.
-async function serve({ lacks, slow, other }) {
+// names are of another version of the page. Those that `once` names are so at
+// the first request, and the browser may keep them. The kind of those that
+// `strange` names is not said.
+async function serve({ lacks, slow, other, once, strange }) {
   const missing = [];
   const asked = []; // the addresses, each with the hash of what is behind it
   const server = createServer(async (ask, answer) => {
@@ -33,8 +35,12 @@ async function serve({ lacks, slow, other }) {
     try {
       if (lacks?.test(path)) throw new Error('left out');
       const content = await readFile(join(site, path));
+      const first = !asked.some(([address]) => address === ask.url);
       asked.push([ask.url, createHash('sha256').update(content).digest('hex')]);
-      answer.writeHead(200, { 'content-type': kinds[extname(path)] ?? 'application/octet-stream' }).end(other?.test(path) ? Buffer.concat([content, Buffer.from('\n')]) : content);
+      const wrong = other?.test(path) || (first && once?.test(path));
+      const head = { 'content-type': (!strange?.test(path) && kinds[extname(path)]) || 'application/octet-stream' };
+      if (once) head['cache-control'] = 'max-age=600';
+      answer.writeHead(200, head).end(wrong ? Buffer.concat([content, Buffer.from('\n')]) : content);
     } catch {
       missing.push(path);
       answer.writeHead(404).end();
@@ -126,6 +132,14 @@ try {
     const asks = [...document.querySelectorAll('.field')].filter(seen).map((one) => one.innerText.trim()).join();
     return there.concat(asks).join(' | ');
   })()`);
+  // What the page still holds of a result that is not shown any more.
+  const rest = (page) => page.ask(`['tip', 'part'].map((id) => document.getElementById(id).textContent)
+    .concat(document.getElementById('report').shadowRoot?.textContent ?? '').filter(Boolean).join(' | ')`);
+  const held = async (page) => {
+    let now;
+    for (const end = Date.now() + 5000; Date.now() < end && now !== 'null'; await later(50)) now = await page.askScanner('String(found)');
+    return now;
+  };
   const loaded = async (page) => {
     for (const end = Date.now() + 20000; Date.now() < end; await later(50)) {
       if (await page.ask('document.getElementById("version")?.textContent')) return;
@@ -161,12 +175,21 @@ try {
   })()`);
   check('the sentence stands over the squares, and the findings before the list of all things', first === '4 Findings Assets', first);
 
+  const over = await page.ask(`(() => {
+    const [squares, tip] = ['squares', 'tip'].map((id) => document.getElementById(id));
+    const { left, right, top } = squares.getBoundingClientRect();
+    for (let clientX = left + 3; clientX < right && !tip.textContent; clientX += 8) {
+      squares.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY: top + 3, pointerType: 'mouse' }));
+    }
+    return tip.textContent;
+  })()`);
   await page.ask('document.getElementById("clear").click()');
   const cleared = await fresh(page);
   check('the result can be cleared away', cleared === 'Drop a file here', cleared);
-  let kept;
-  for (const end = Date.now() + 5000; Date.now() < end && kept === undefined; await later(50)) kept = await page.askScanner('String(found)');
-  check('and the scanner does not hold it any more', kept === 'null', kept);
+  const remains = await rest(page);
+  check('and nothing of it is left in the page', over && remains === '', `${over} -> ${remains}`);
+  const kept = await held(page);
+  check('nor in the scanner', kept === 'null', kept);
   await page.ask('document.querySelector("[data-example=image]").click()');
   await page.says('a scan after that works', /^Example: shop-image\.tar, 9 files read\./);
 
@@ -225,6 +248,8 @@ try {
     await page.says(`it says that a folder that is ${how} is empty`, /no file/);
     const shown = await fresh(page);
     check(`and shows no old result when it was ${how}`, shown === 'There is no file in it. | Drop a file here', shown);
+    const still = await held(page);
+    check('and the scanner does not hold the old one', still === 'null', still);
   }
 
   const single = join(place, 'etc');
@@ -243,13 +268,55 @@ try {
     await writeFile(file, 'Ciphers 3des-cbc\n');
     for (const closed of [inside, file]) await chmod(closed, 0);
     await page.drop(folder);
-    await page.says('a folder with closed parts is scanned', /^server, 3 files, 2 could not be read\.\n2 of them have cryptography that has to change\.$/);
+    await page.says('a folder with closed parts is scanned', /^server, 3 files, 1 could not be read\.\n2 of them have cryptography that has to change\. 1 folder could not be opened\.$/);
     const said = await page.ask(`!document.getElementById('part').hidden
       && ['etc/private', 'etc/ssh/key'].every((name) => document.getElementById('report').shadowRoot.textContent.includes(name))`);
     check('and the closed parts are said', said === true, said);
+    const broken = [];
+    for (let wide = 320; wide <= 430; wide += 5) {
+      await page.width(wide);
+      broken.push(await page.ask(`(() => {
+        const text = document.getElementById('what').firstChild;
+        const part = document.createRange();
+        return [...text.data.matchAll(/[^\\s\u00a0]+|\\d+\u00a0[a-z]+/g)].filter(({ 0: word, index }) => {
+          part.setStart(text, index);
+          part.setEnd(text, index + word.length);
+          return new Set([...part.getClientRects()].map(({ top }) => top)).size > 1;
+        }).map(([word]) => word).join(', ');
+      })()`));
+    }
+    await page.width(1200);
+    check('and no word of that is broken on a phone', broken.every((words) => words === ''), broken.join(' | '));
     await page.drop(file);
     await page.says('a closed file is not called free of cryptography', /^key, 1 file\. It could not be read\.\n$/);
-    await chmod(inside, 0o700);
+    // Folders are no files: what is said of the files stays true beside them.
+    const partly = join(place, 'partly');
+    const shut = ['private', 'secret'].map((name) => join(partly, name));
+    for (const one of shut) {
+      await mkdir(one, { recursive: true });
+      await chmod(one, 0);
+    }
+    for (const [name, content, said] of [
+      ['nginx.conf', 'ssl_protocols TLSv1;\n', /^partly, 1 file read\.\nIt has cryptography that has to change\. 2 folders could not be opened\.$/],
+      ['nginx.conf', 'worker_processes 1;\n', /^partly, 1 file read\.\nNo cryptography was found\. 2 folders could not be opened\.$/],
+      ['notes.txt', 'a text\n', /^partly, 2 files read\.\nNo cryptography was found\. 2 folders could not be opened\.$/],
+    ]) {
+      await writeFile(join(partly, name), content);
+      await page.drop(partly);
+      await page.says(`closed folders are not taken for files (${name})`, said);
+    }
+    const words = await page.ask(`new Promise((good) => {
+      const words = [];
+      const pen = CanvasRenderingContext2D.prototype;
+      const write = pen.fillText;
+      pen.fillText = function (text, ...where) { words.push(text); return write.call(this, text, ...where); };
+      const make = URL.createObjectURL;
+      HTMLAnchorElement.prototype.click = () => {};
+      URL.createObjectURL = (blob) => { pen.fillText = write; URL.createObjectURL = make; good(words.join(' | ')); return make.call(URL, blob); };
+      document.getElementById('picture').click();
+    })`);
+    check('and a picture of it does not say that nothing was found', /^partly \| 2 files, 2 folders could not be opened \|/.test(words), words);
+    for (const one of [inside, ...shut]) await chmod(one, 0o700);
   }
 
   // A text that is dropped by mistake changes nothing.
@@ -329,6 +396,33 @@ try {
     choose([new File(['ssl_protocols TLSv1;'], 'nginx.conf')]);`);
   await page.says('a choice that is made while a result is saved is scanned', /^nginx\.conf, 1 file read/);
 
+  // The sentence for every kind of result. Its numbers stand in the name of the
+  // file: the files, those that could not be read, the closed folders, and the
+  // files with cryptography that has to change or need not.
+  await page.askScanner(`wasm_bindgen.scan = (name) => {
+    const [files, closed, folders, change, other] = name.split('-').map(Number);
+    const squares = Array.from({ length: change + other }, (_, at) => ({ number: at + 1, path: 'a', change: at < change, names: [] }));
+    return { files, closed, folders, findings: change, whole: true, ended: false, squares: () => JSON.stringify(squares), write: () => new Uint8Array(), free() {} };
+  }; 0`);
+  for (const [numbers, said] of [
+    ['1-0-0-1-0', '1 file read.\nIt has cryptography that has to change.'],
+    ['1-0-0-0-1', '1 file read.\nIt has cryptography. Nothing was found that has to change.'],
+    ['1-0-0-0-0', '1 file read.\nNo cryptography was found.'],
+    ['1-0-1-0-0', '1 file read.\nNo cryptography was found. 1 folder could not be opened.'],
+    ['1-1-0-0-0', '1 file. It could not be read.\n'],
+    ['1-1-2-0-0', '1 file. It could not be read.\n2 folders could not be opened.'],
+    ['1-1-0-1-0', '1 file. It could not be read in full.\nIt has cryptography that has to change.'],
+    ['3-0-2-3-0', '3 files read.\nAll of them have cryptography that has to change. 2 folders could not be opened.'],
+    ['4-0-0-1-2', '4 files read.\n1 of them has cryptography that has to change, 2 have other cryptography.'],
+    ['3-2-0-1-0', '3 files, 2 could not be read.\n1 of them has cryptography that has to change.'],
+    ['3-2-0-2-0', '3 files, 2 could not be read in full.\n2 of them have cryptography that has to change.'],
+    ['3-3-0-0-0', '3 files, 3 could not be read.\n'],
+    ['1234-1000-1000-0-0', '1,234 files, 1,000 could not be read.\nNo cryptography was found. 1,000 folders could not be opened.'],
+  ]) {
+    await page.choose(`choose([new File([''], '${numbers}')]);`);
+    await page.says(`the sentence for ${numbers}`, new RegExp(`^${numbers}, ${said.replaceAll('.', '\\.')}$`));
+  }
+
   // A window without any width does not stop the page.
   const narrow = page.ask(`(async () => {
     const field = document.getElementById('field');
@@ -359,7 +453,7 @@ try {
 
   // A file of another version is not used, whatever its address says.
   for (const [file, looks, wanted] of [
-    ['page.js', `getComputedStyle(document.getElementById('what')).visibility + ' ' + document.getElementById('what').textContent`, /^visible The page could not start\./],
+    ['page.js', `getComputedStyle(document.getElementById('what')).visibility + ' ' + document.getElementById('what').textContent`, /^visible If this line stays, the page could not start\./],
     ['worker.js', `document.getElementById('what').textContent`, /^The scanner could not start\./],
     ['qnsqy_cbom_web_bg.wasm', `document.getElementById('what').textContent`, /^The scanner could not start\./],
     ['style.css', `document.getElementById('version').textContent && document.styleSheets.length + ' styles'`, /^0 styles$/],
@@ -370,12 +464,32 @@ try {
     check(`${file} of another version is not used`, wanted.test(now), now);
   }
 
+  // A file that came damaged is asked for once more, past what the browser kept.
+  const again = await visit({ once: /\/(worker|qnsqy_cbom_web)\.js$|\.wasm$|\.tar$/ });
+  await loaded(again);
+  await again.ask('document.querySelector("[data-example=image]").click()');
+  await again.says('a file that came damaged is asked for again', /^Example: shop-image\.tar, 9 files read/);
+  // The scanner is 4 MB. It is loaded once, also where its kind is not said.
+  const strange = await visit({ strange: /\.wasm$/ });
+  await loaded(strange);
+  const times = strange.asked.filter(([address]) => /\.wasm/.test(address)).length;
+  check('the scanner is loaded once', times === 1, `${times} times`);
+
   // When the scanner cannot be loaded, the page says so, also after a choice.
   const without = await visit({ lacks: /\.wasm$/ });
   await without.says('it says that the scanner could not start', /could not start/);
   await without.choose(`choose([new File(['Ciphers 3des-cbc'], 'sshd_config')]);`);
   await later(300);
   await without.says('it says so again after a choice', /could not start/);
+  await without.ask(`{
+    const legend = document.getElementById('legend');
+    new MutationObserver(() => { if (!legend.hidden) legend.dataset.seen = 'seen'; }).observe(legend, { attributes: true });
+  }`);
+  await without.drop(single);
+  await later(300);
+  await without.says('and after a folder is dropped', /could not start/);
+  const lone = await without.ask('document.getElementById("legend").dataset.seen ?? "never"');
+  check('the legend of the squares is not shown without them', lone === 'never', lone);
 } finally {
   chrome.kill();
   for (const server of open) server.end();
