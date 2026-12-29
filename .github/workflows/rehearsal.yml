@@ -1,17 +1,17 @@
 # Only in the test repository: tries the files of a release that is not out yet,
 # on each system, with every way to install it.
-name: rehearsal without macOS
+name: rehearsal
 
 on:
   push:
-    branches: [rehearsal-early]
+    branches: [rehearsal-2]
 
 permissions:
   contents: read
   actions: read
 
 env:
-  COMMIT: "9131073"
+  COMMIT: "d171796a74b3800cc590c49c07e814845c820d14"
   MACOS_RUN: "52519307005"
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: mac-and-windows
+          ref: release-1.1.0
           fetch-depth: 20
           persist-credentials: false
       - run: |
@@ -32,15 +32,14 @@ jobs:
             --target i686-unknown-linux-musl --target aarch64-unknown-linux-musl --target x86_64-pc-windows-gnu
           rustup default 1.92.0
           cargo fetch --locked
-      - name: something in the place of the programs for macOS
+      - name: the programs for macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir "$RUNNER_TEMP/macos" && cd "$RUNNER_TEMP/macos"
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            { printf '\317\372\355\376'; head -c 5000000 /dev/urandom; } > "$target"
-          done
-          { echo "commit $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"; rustc --version; echo "linker for macOS: none"; echo "built two times, same bytes"; sha256sum -- *-darwin; } > ../info
-          mv ../info BUILD-INFO.txt
-          cat BUILD-INFO.txt
+          gh run download "$MACOS_RUN" -R "$GITHUB_REPOSITORY" -n macos -D "$RUNNER_TEMP/macos"
+          # Only here: they may come from an earlier commit of the same version.
+          sed -i "s/^commit .*/commit $(git rev-parse HEAD)/" "$RUNNER_TEMP/macos/BUILD-INFO.txt"
+          cat "$RUNNER_TEMP/macos/BUILD-INFO.txt"
       - env:
           RELEASE_HOMEPAGE: https://github.com/quantumsequrity/qnsqy-cbom
           RELEASE_DOWNLOADS: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.1.0
@@ -61,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        system: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 45
     defaults:
@@ -70,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: mac-and-windows
+          ref: release-1.1.0
           fetch-depth: 20
           persist-credentials: false
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -95,7 +94,7 @@ jobs:
             *) powershell -NoProfile -Command "Expand-Archive -Path (Get-Item ../release/*windows-x86_64.zip) -DestinationPath ." ;;
           esac
           ls ./*/
-          tool="$(ls -d ./*/qnsqy-cbom*)"; tool="$(ls -d ./*/qnsqy-cbom ./*/qnsqy-cbom.exe 2> /dev/null | head -1)"
+          for tool in ./*/qnsqy-cbom ./*/qnsqy-cbom.exe; do [ ! -f "$tool" ] || break; done
           "$tool" --version
           "$tool" doctor
           "$tool" scan ../docs/samples --quiet --output all.json --write html=all.html
