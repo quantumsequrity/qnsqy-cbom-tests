@@ -79,32 +79,15 @@ jobs:
           ls -l big.tar; sw_vers
           sudo safaridriver --enable
           node try-mac/safari.mjs site "$PWD/big.tar"
+      - name: Safari by hand
+        if: always()
+        run: |
+          killall Safari safaridriver || true
+          sleep 3
+          bash try-mac/real.sh site
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: safari-${{ matrix.on }}
-          path: out
-          retention-days: 3
-
-  # Files that are chosen and dropped by hand, with a real mouse.
-  hand:
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: site
-          path: site
-      - run: bash try-mac/real.sh site
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hand
           path: out
           retention-days: 3
