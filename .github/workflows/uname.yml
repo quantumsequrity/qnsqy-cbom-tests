@@ -1,4 +1,5 @@
-# Only in the test repository: what Git Bash says of itself on each Windows.
+# Only in the test repository: the pipeline script on each system, with a
+# program that does nothing in the place of the real one.
 name: uname
 on:
   push:
@@ -10,16 +11,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [windows-11-arm, windows-latest]
+        system: [windows-11-arm, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - shell: bash
         run: |
-          uname -s; uname -m; echo "$MSYSTEM $PROCESSOR_ARCHITECTURE"; for t in gpg curl unzip sha256sum shasum tar powershell node; do command -v "$t" || echo "no $t"; done
-          cat > spawn.js <<'JS'
-          for (const [c, a] of [['npx', ['--version']], ['cmd', ['/c', 'npx', '--version']]]) {
-            const r = require('child_process').spawnSync(c, a); console.log(c, r.error ? r.error.code : r.status, String(r.stdout || '').trim());
-          }
-          JS
-          node spawn.js
+          mkdir -p made/qnsqy-cbom-x && cd made
+          case "$(uname -s)" in
+            *_NT-*) cp /usr/bin/true.exe qnsqy-cbom-x/qnsqy-cbom.exe; "$SYSTEMROOT/System32/tar.exe" -a -cf ../archive.zip qnsqy-cbom-x; file=archive.zip; sum=$(sha256sum < ../archive.zip | cut -d' ' -f1) ;;
+            *) cp /usr/bin/true qnsqy-cbom-x/qnsqy-cbom; tar -czf ../archive.tar.gz qnsqy-cbom-x; file=archive.tar.gz; sum=$(shasum -a 256 < ../archive.tar.gz | cut -d' ' -f1) ;;
+          esac
+          cd ..; ls -l "$file"
+          CBOM_ARCHIVE="$PWD/$file" CBOM_SHA256=$sum CBOM_SUMMARY="$GITHUB_STEP_SUMMARY" CBOM_SARIF=found.sarif bash scripts/pipeline.sh; echo "exit $?"
+          MSYS=winsymlinks:nativestrict ln -s "$PWD/made" there || true
+          [ -L there ] && echo "a link is seen"
+          CBOM_ARCHIVE="$PWD/$file" CBOM_SHA256=$sum CBOM_SARIF=there/found.sarif bash scripts/pipeline.sh || echo "refused with $?"
