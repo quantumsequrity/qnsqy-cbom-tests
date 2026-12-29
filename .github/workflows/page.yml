@@ -8,8 +8,7 @@ name: page
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: [web/**, src/**, Cargo.toml, Cargo.lock, .github/workflows/page.yml]
+    branches: [page-try]
   pull_request:
     paths: [web/**, .github/workflows/page.yml]
 
@@ -43,17 +42,3 @@ jobs:
         with:
           path: web/site
 
-  publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.page.outputs.page_url }}
-    steps:
-      - id: page
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
