@@ -259,9 +259,19 @@ mod tests {
             "a.json\n",
             "a b.json",
             "a\u{202e}.json",
+            // Windows gives these names to devices, whatever follows.
+            "NUL.json",
+            "con.md",
+            "Aux.cdx.json",
+            "PRN.html",
+            "com1.csv",
+            "LPT9.spdx.json",
             &format!("{}.json", "a".repeat(200)),
         ] {
             assert!(access.file(wrong).is_err(), "{wrong:?}");
+        }
+        for right in ["console.json", "null.md", "com.csv", "com10.csv", "a.nul.json"] {
+            assert!(access.file(right).is_ok(), "{right}");
         }
     }
 }

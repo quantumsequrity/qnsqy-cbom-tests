@@ -311,6 +311,46 @@ mod tests {
         );
     }
 
+    /// nginx, Apache and Tomcat name a file on Windows with its drive.
+    #[test]
+    fn a_path_with_a_drive_letter_is_looked_for_from_the_top() {
+        let conf = "nginx/conf/nginx.conf";
+        // A copy of the drive.
+        for path in ["C:/ssl/a.crt", r"c:\ssl\a.crt", r"D:\\ssl/a.crt"] {
+            assert_eq!(places(path, conf, &["drive"]), set(&["ssl/a.crt"]));
+        }
+        // The computer itself, whole and in part, in any letters.
+        assert_eq!(places("C:/ssl/a.crt", conf, &["C:"]), set(&["ssl/a.crt"]));
+        assert_eq!(
+            places("C:/nginx/ssl/a.crt", "conf/nginx.conf", &["C:/nginx"]),
+            set(&["nginx/ssl/a.crt", "ssl/a.crt"])
+        );
+        assert_eq!(
+            places("c:/NGINX/ssl/a.crt", "conf/nginx.conf", &["C:/nginx"]),
+            set(&["NGINX/ssl/a.crt", "ssl/a.crt"])
+        );
+        // Another folder that begins alike, and another drive.
+        assert_eq!(
+            places("C:/nginx2/a.crt", "conf/nginx.conf", &["C:/nginx"]),
+            set(&["nginx2/a.crt"])
+        );
+        assert_eq!(
+            places("D:/nginx/a.crt", "conf/nginx.conf", &["C:/nginx"]),
+            set(&["nginx/a.crt"])
+        );
+        // Several roots, each with its name in front.
+        assert_eq!(
+            places(
+                "c:/ssl/a.crt",
+                "C:/nginx/conf/nginx.conf",
+                &["C:/nginx", "C:/ssl"]
+            ),
+            set(&["C:/nginx/ssl/a.crt", "C:/ssl/a.crt"])
+        );
+        // A name with a colon is no drive.
+        assert_eq!(places("ab:/a.crt", "x.conf", &["."]), set(&["ab:/a.crt"]));
+    }
+
     /// The settings of an nginx with the paths of its certificate and key, and
     /// a certificate and a key at places of the scan.
     fn scanned(named: &[(Holds, &str)], certificates: &[&str], keys: &[&str]) -> Inventory {

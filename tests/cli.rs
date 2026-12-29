@@ -973,3 +973,146 @@ fn a_time_limit_changes_nothing_while_it_is_not_reached() {
         assert_eq!(code(&of(&["--max-seconds", wrong])), 2, "{wrong}");
     }
 }
+
+/// Whether the folder takes a name in other letters for the same file, as it
+/// is on Windows, and on most disks of a Mac.
+fn letters_do_not_matter(folder: &Path) -> bool {
+    let probe = folder.join("probe.txt");
+    fs::write(&probe, "x").unwrap();
+    let same = folder.join("PROBE.TXT").exists();
+    fs::remove_file(&probe).unwrap();
+    same
+}
+
+fn files_examined(report: &Path) -> String {
+    let report = json(report);
+    let all = report["metadata"]["properties"].as_array().unwrap().clone();
+    let one = all
+        .iter()
+        .find(|p| p["name"] == "qnsqy-cbom:scan.filesExamined");
+    one.unwrap()["value"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn an_output_typed_in_other_letters_does_not_replace_the_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let same = letters_do_not_matter(dir.path());
+    let settings = "server {\n    ssl_protocols TLSv1 TLSv1.2;\n}\n";
+    let input = dir.path().join("nginx.conf");
+    fs::write(&input, settings).unwrap();
+    let typed = dir.path().join("NGINX.CONF");
+    let (input, typed) = (input.to_str().unwrap(), typed.to_str().unwrap());
+    let words = ["scan", input, "-q", "-f", "jsonl", "-o", typed, "--force"];
+    let result = run(&words);
+    let says = text(&result.stderr);
+    assert_eq!(fs::read_to_string(input).unwrap(), settings, "{says}");
+    assert_eq!(code(&result), if same { 5 } else { 0 }, "{says}");
+    let refused = says.contains("an output would replace an input");
+    assert_eq!(refused, same, "{says}");
+}
+
+#[test]
+fn two_results_whose_names_differ_only_in_their_letters_are_two_files_or_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let out = dir.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let same = letters_do_not_matter(&out);
+    let (one, two) = (out.join("report.json"), out.join("REPORT.JSON"));
+    let write = format!("jsonl={}", two.display());
+    let (root, one) = (root.to_str().unwrap(), one.to_str().unwrap());
+    let result = run(&["scan", root, "-q", "-o", one, "--write", &write, "--force"]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), if same { 5 } else { 0 }, "{says}");
+    let there = fs::read_dir(&out).unwrap().count();
+    assert_eq!(there, if same { 0 } else { 2 }, "{says}");
+}
+
+#[test]
+fn an_older_result_is_not_scanned_under_a_name_typed_in_other_letters() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let same = letters_do_not_matter(&root);
+    let (older, typed) = (root.join("report.json"), root.join("REPORT.JSON"));
+    let scan = |to: &Path| {
+        let words = [root.to_str().unwrap(), "-q", "-o", to.to_str().unwrap()];
+        let result = run(&[&["scan", "--force"][..], &words].concat());
+        assert_eq!(code(&result), 0, "{}", text(&result.stderr));
+        files_examined(to)
+    };
+    assert_eq!(scan(&older), "3");
+    assert_eq!(scan(&older), "3");
+    assert_eq!(scan(&typed), if same { "3" } else { "4" });
+}
+
+/// A path as Windows shows it: there it is the way to write it on the command
+/// line. Elsewhere it is an error with the right way in it, never a pattern
+/// that matches nothing without a word.
+#[test]
+fn a_path_with_backslashes_as_a_pattern_works_or_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let report = dir.path().join("report.json");
+    let (root, to) = (root.to_str().unwrap(), report.to_str().unwrap());
+    let result = run(&["scan", root, "-q", "-o", to, "--ignore", r"etc\nginx.conf"]);
+    let says = text(&result.stderr);
+    if cfg!(windows) {
+        assert_eq!(code(&result), 0, "{says}");
+        assert_eq!(files_examined(&report), "2");
+    } else {
+        assert_eq!(code(&result), 2, "{says}");
+        assert!(says.contains("write '/' between folders"), "{says}");
+        assert!(!report.exists());
+    }
+}
+
+/// `NUL` is where Windows throws a result away, as `/dev/null` is elsewhere.
+#[cfg(windows)]
+#[test]
+fn a_result_can_be_thrown_away_on_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let root = root.to_str().unwrap();
+    for words in [
+        &["-o", "NUL"][..],
+        &["-o", "nul", "--force"],
+        &["-o", "NUL", "--write", "jsonl=NUL"],
+    ] {
+        let result = run(&[&["scan", root, "-q"][..], words].concat());
+        assert_eq!(code(&result), 0, "{words:?}: {}", text(&result.stderr));
+    }
+    // It is no file and no folder to scan.
+    let result = run(&["scan", "NUL"]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), 5, "{says}");
+    assert!(says.contains("NUL is neither a file nor a folder"), "{says}");
+}
+
+/// A file that a cloud store keeps, and not this computer, would be fetched by
+/// reading it. `attrib +O` gives a file the mark that says so.
+#[cfg(windows)]
+#[test]
+fn a_file_that_only_a_cloud_store_holds_is_not_read_and_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let away = root.join("etc").join("nginx.conf");
+    let marked = Command::new("attrib").arg("+O").arg(&away).status();
+    assert!(marked.unwrap().success());
+    let report = dir.path().join("report.txt");
+    let (root, to) = (root.to_str().unwrap(), report.to_str().unwrap());
+    let result = run(&["scan", root, "-q", "-f", "text", "-o", to]);
+    assert_eq!(code(&result), 0, "{}", text(&result.stderr));
+    let report = fs::read_to_string(&report).unwrap();
+    assert!(report.contains("etc/nginx.conf"), "{report}");
+    assert!(report.contains("not on this computer"), "{report}");
+    assert!(!report.contains("TLS 1.0"), "{report}");
+    // Named itself, it is an error.
+    let result = run(&["scan", away.to_str().unwrap()]);
+    let says = format!("{}{}", text(&result.stderr), text(&result.stdout));
+    assert!(says.contains("not on this computer"), "{says}");
+}

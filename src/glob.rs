@@ -226,6 +226,22 @@ mod tests {
         assert!(!rules.is_ignored("\\", false));
     }
 
+    /// `reg\nginx.conf` is a path as Windows shows it. Taken as an escaped
+    /// letter the pattern would match nothing, and nobody would know.
+    #[test]
+    fn a_backslash_before_a_letter_is_an_error_that_says_what_to_write() {
+        let mut s = IgnoreSet::new();
+        for pattern in [r"reg\nginx.conf", r"C\1", r"a\b\c.pem", r"reg\été.conf"] {
+            let why = s.add(pattern).unwrap_err().to_string();
+            assert!(why.contains("write '/' between folders"), "{why}");
+        }
+        assert!(s.is_empty());
+        for pattern in [r"a\*b", r"\[id\]", r"a\ b", r"\\"] {
+            s.add(pattern).unwrap();
+        }
+        assert!(s.is_ignored("a*b", false) && !s.is_ignored("axb", false));
+    }
+
     #[test]
     fn a_name_without_slash_matches_at_any_depth() {
         let s = set(&["*.tmp", "node_modules"]);
