@@ -1,7 +1,7 @@
 schema_version: 1
 
 context:
-  version: "1.1.0"
+  version: "1.2.0"
 
 package:
   name: qnsqy-cbom
@@ -9,7 +9,7 @@ package:
 
 source:
   url: https://github.com/quantumsequrity/qnsqy-cbom/archive/refs/tags/v${{ version }}.tar.gz
-  sha256: 2cfecd1dc893cefb121c7f8039aed439a46f14dffabfd282d44985b8c49de44b
+  sha256: 79b0e3d737e13f43e5e2b9f0ac13fc3ab28810e3aeea43e40b03a82d016bf9fc
 
 build:
   number: 0
