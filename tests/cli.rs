@@ -1080,7 +1080,8 @@ fn a_result_can_be_thrown_away_on_windows() {
     for words in [
         &["-o", "NUL"][..],
         &["-o", "nul", "--force"],
-        &["-o", "NUL", "--write", "jsonl=NUL"],
+        &["-o", r"\\.\NUL"],
+        &["--write", "jsonl=NUL"],
     ] {
         let result = run(&[&["scan", root, "-q"][..], words].concat());
         assert_eq!(code(&result), 0, "{words:?}: {}", text(&result.stderr));
@@ -1089,7 +1090,10 @@ fn a_result_can_be_thrown_away_on_windows() {
     let result = run(&["scan", "NUL"]);
     let says = text(&result.stderr);
     assert_eq!(code(&result), 5, "{says}");
-    assert!(says.contains("NUL is neither a file nor a folder"), "{says}");
+    assert!(
+        says.contains("NUL is neither a file nor a folder"),
+        "{says}"
+    );
 }
 
 /// A file that a cloud store keeps, and not this computer, would be fetched by
@@ -1114,5 +1118,32 @@ fn a_file_that_only_a_cloud_store_holds_is_not_read_and_is_named() {
     // Named itself, it is an error.
     let result = run(&["scan", away.to_str().unwrap()]);
     let says = format!("{}{}", text(&result.stderr), text(&result.stdout));
+    assert!(says.contains("not on this computer"), "{says}");
+}
+
+/// The list of a folder can be elsewhere too: to list it would fetch it.
+#[cfg(windows)]
+#[test]
+fn a_folder_that_only_a_cloud_store_holds_is_not_listed_and_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let away = root.join("etc");
+    let marked = Command::new("attrib")
+        .args(["+O", "/D"])
+        .arg(&away)
+        .status();
+    assert!(marked.unwrap().success());
+    let report = dir.path().join("report.json");
+    let (root, to) = (root.to_str().unwrap(), report.to_str().unwrap());
+    let result = run(&["scan", root, "-q", "--strict", "-o", to]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), 3, "{says}");
+    let report = fs::read_to_string(&report).unwrap();
+    assert!(report.contains("not on this computer"), "{report}");
+    assert!(!report.contains("etc/nginx.conf"), "{report}");
+    let result = run(&["scan", away.to_str().unwrap()]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), 5, "{says}");
     assert!(says.contains("not on this computer"), "{says}");
 }

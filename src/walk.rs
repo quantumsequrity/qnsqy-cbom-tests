@@ -213,6 +213,13 @@ pub fn walk(
     if let Some(refusal) = symlink_root_refusal(root) {
         return Err(Error::Refused(refusal));
     }
+    let neither = || {
+        let root = root.display();
+        Error::Refused(format!("{root} is neither a file nor a folder nor a disk"))
+    };
+    if crate::destination::is_nul(root) {
+        return Err(neither());
+    }
     let root_meta = std::fs::symlink_metadata(root).map_err(|e| Error::io(root, e))?;
     let device = is_block_device(&root_meta);
     if root_meta.is_file() || device {
@@ -230,10 +237,7 @@ pub fn walk(
         return Ok(());
     }
     if !root_meta.is_dir() {
-        return Err(Error::Refused(format!(
-            "{} is neither a file nor a folder nor a disk",
-            root.display()
-        )));
+        return Err(neither());
     }
     let root_device = device_of(&root_meta);
     let inside = real_root(root, &root_meta);

@@ -521,7 +521,14 @@ fn folders_above(root: &Path) -> String {
 fn ignore_set(root: &Path, options: &ScanOptions, inventory: &mut Inventory) -> Result<IgnoreSet> {
     let mut set = IgnoreSet::new();
     for pattern in &options.ignore {
-        set.add(pattern)?;
+        // Windows writes a path with `\`, and so does its command line. In an
+        // ignore file, which goes with the files from system to system, `/`
+        // is the only way.
+        if cfg!(windows) {
+            set.add(&pattern.replace('\\', "/"))?;
+        } else {
+            set.add(pattern)?;
+        }
     }
     if options.use_ignore_file {
         let path = root.join(IGNORE_FILE);

@@ -204,6 +204,6 @@ What an option such as `--no-code` leaves out stands in the report and does not 
 * It changes nothing that it reads, and it writes only the result files that you name.
 * A scan does not follow the symbolic links that it meets in a folder, and it reads within fixed limits.
 * It is built so that private keys, passwords and tokens stay out of its results: a result names the kind, the place and the algorithm. Look at a report before you pass it on, as with every document about your security.
-* Result files are created for the owner only. A file that exists is replaced only with `--force`.
+* On Linux and macOS result files are created for the owner only. On Windows they get the rights of the folder that they are in. A file that exists is replaced only with `--force`.
 * On Linux the kernel restricts the process before the first file is scanned (Landlock): it can then write only in the folders of its results, run no other program and open no TCP connection. `qnsqy-cbom doctor` shows what your system offers, and `--sandbox require` makes it a condition.
 * The program is written in Rust without `unsafe` code.

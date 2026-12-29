@@ -12,7 +12,9 @@
 //!   `certs/*.pem`). A leading `/` or `./` is allowed and means the same.
 //! - A pattern that ends with `/` matches folders only.
 //! - A line that is empty or starts with `#` is a comment.
-//! - `\` takes the next character literally.
+//! - `\` takes the next character literally. Before a letter or a digit it is
+//!   an error: there it stands for a path of Windows, and such a pattern would
+//!   match nothing without a word about it.
 //!
 //! There is no negation (`!pattern`): a tool whose job is an inventory
 //! should not have rules that are easy to get wrong in the direction of
@@ -57,7 +59,8 @@ impl IgnoreSet {
     ///
     /// # Errors
     ///
-    /// When the pattern is malformed (an unclosed `[`, a trailing `\`).
+    /// When the pattern is malformed (an unclosed `[`, a trailing `\`, a path
+    /// with `\` between its folders).
     pub fn add(&mut self, pattern: &str) -> Result<()> {
         let trimmed = pattern.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -190,6 +193,11 @@ fn translate(body: &str, re: &mut String) -> std::result::Result<(), &'static st
                 i = j;
             }
             '\\' => match chars.get(i + 1) {
+                Some(next) if next.is_alphanumeric() => {
+                    return Err(
+                        "'\\' does not stand between folders here; write '/' between folders",
+                    );
+                }
                 Some(&next) => {
                     re.push_str(&regex::escape(&next.to_string()));
                     i += 1;

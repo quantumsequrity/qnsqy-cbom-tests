@@ -171,6 +171,8 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
 /// `location`.
 fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
     let path = path.replace('\\', "/");
+    // In a copy of a drive of Windows the path stands without its drive.
+    let top = behind_drive(&path).unwrap_or(&path);
     // What stands in front of the path inside the archive or the root.
     let (before, inner) = match location.rfind("!/") {
         Some(at) => location.split_at(at + 2),
@@ -196,24 +198,18 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
             out.push(format!("{before}{whole}"));
         }
     };
-    if path.starts_with('/') {
-        add(before, "", &path);
+    if top.starts_with('/') {
+        add(before, "", top);
         if !location.contains("!/") {
+            // A root can itself be a whole path of this computer.
             if let [root] = roots {
-                // The root is itself an absolute path of this computer.
-                let below = path
-                    .strip_prefix(root.trim_end_matches('/'))
-                    .filter(|rest| root.starts_with('/') && rest.starts_with('/'));
-                if let Some(below) = below {
-                    add("", "", below);
+                if let Some(rest) = below(&path, root, root.trim_end_matches('/')) {
+                    add("", "", rest);
                 }
             } else {
-                for root in roots.iter().filter(|root| root.starts_with('/')) {
-                    let below = path
-                        .strip_prefix(root.as_str())
-                        .filter(|rest| rest.starts_with('/'));
-                    if let Some(below) = below {
-                        add(&format!("{root}/"), "", below);
+                for root in roots {
+                    if let Some(rest) = below(&path, root, root) {
+                        add(&format!("{root}/"), "", rest);
                     }
                 }
             }
@@ -224,6 +220,27 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
         add(before, "", &path);
     }
     out
+}
+
+/// What follows the drive in a whole path of Windows: `/ssl` in `C:/ssl`.
+fn behind_drive(path: &str) -> Option<&str> {
+    match path.as_bytes() {
+        [letter, b':', b'/', ..] if letter.is_ascii_alphabetic() => path.get(2..),
+        _ => None,
+    }
+}
+
+/// What follows `start` in a path, when `start` is the beginning of a `root`
+/// that is itself a whole path. Windows takes large and small letters for the
+/// same, so there they are not compared.
+fn below<'p>(path: &'p str, root: &str, start: &str) -> Option<&'p str> {
+    let (first, rest) = path.split_at_checked(start.len())?;
+    let alike = if matches!(root.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic()) {
+        first.eq_ignore_ascii_case(start)
+    } else {
+        root.starts_with('/') && first == start
+    };
+    (alike && rest.starts_with('/')).then_some(rest)
 }
 
 /// A path without `.` and `..`; `None` for one that leaves its top.
