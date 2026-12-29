@@ -89,7 +89,7 @@ function heard(data) {
   }
   if (data.done) done(data.done);
   if (data.save) save(data.save);
-  if (data.failed !== undefined) failed(data.failed);
+  if (data.failed !== undefined) failed(data.failed, data.saving);
 }
 
 function number(value) { return value.toLocaleString('en-US'); }
@@ -179,8 +179,11 @@ h2{font:400 22px/1.2 var(--display);border:0;margin:40px 0 8px}
 @media (max-width:640px){table,tbody,tr,td{display:block}tr:has(th){display:none}td,td.num{border:0;padding:2px 0;text-align:left;white-space:normal}tr{padding:12px 0;border-bottom:1px solid var(--line)}}
 `;
 
-function failed(why) {
-  say(`The scan of ${label || 'these files'} stopped${why ? `: ${why}` : ''}. The program for your computer may read them: npx qnsqy-cbom scan .`);
+// The result is gone with the scanner that held it.
+function failed(why, saving = false) {
+  at('result').hidden = true;
+  const said = saving ? `The result of ${label} could not be saved` : `The scan of ${label || 'these files'} stopped`;
+  say(`${said}${why ? `: ${why}` : ''}. The program for your computer may do it: npx qnsqy-cbom scan .`);
   again();
 }
 
@@ -197,11 +200,11 @@ function keep(blob, name) {
 // A picture of the result for others: the name that was chosen, the numbers
 // and the squares, and no name of a file that was found.
 async function picture() {
-  const colours = { none: '#dedbd4', keep: '#0a0a0a', change: '#ff6b00', empty: '#f4f2ee' };
+  const colours = { none: '#dedbd4', keep: '#0a0a0a', change: '#fa6400', empty: '#f4f2ee' };
   const sheet = document.createElement('canvas');
   [sheet.width, sheet.height] = [1200, 630];
   const pen = sheet.getContext('2d');
-  await document.fonts.load('22px "Departure Mono"');
+  await document.fonts.load('22px "Departure Mono"').catch(() => {}); // then with other letters
   const write = (text, size, x, y) => {
     pen.font = `${size}px "Departure Mono", monospace`;
     pen.fillStyle = colours.keep;
@@ -249,15 +252,15 @@ function chosen(list) {
   const names = files.map((file) => file.webkitRelativePath || file.name);
   const top = names[0].split('/')[0];
   const folder = names[0].includes('/') && names.every((name) => name.startsWith(`${top}/`));
-  scan(files.length === 1 ? files[0].name : folder ? top : `${number(files.length)} files`,
+  scan(folder ? top : files.length === 1 ? files[0].name : `${number(files.length)} files`,
     folder ? names.map((name) => name.slice(top.length + 1)) : names, files);
 }
 for (const id of ['files', 'folder']) at(id).onchange = (event) => { chosen(event.target.files); event.target.value = ''; };
 
 // Dropping, anywhere on the page. A folder is read with what is in it, many
 // parts at a time. In the place of a part that the browser may not open stands
-// the reason, and the report says it. `goes` hears how many files there are,
-// and says whether to go on.
+// the reason, and the report says it: the name of a folder then ends with `/`.
+// `goes` hears how many files there are, and says whether to go on.
 async function inside(entry) {
   if (entry.isFile) return new Promise((good, bad) => entry.file(good, bad));
   const reader = entry.createReader();
@@ -280,7 +283,7 @@ async function everything(dropped, goes) {
           if (entry.isFile) out.push([path, found]);
           else for (const one of found) below.push([path ? `${path}/${one.name}` : one.name, one]);
         } catch (error) {
-          out.push([path, `the browser could not open it (${error.name})`]);
+          out.push([entry.isFile ? path : `${path}/`, `the browser could not open it (${error.name})`]);
         }
       }));
     }
@@ -367,7 +370,9 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 // as text.
 canvas.onpointermove = canvas.onpointerdown = (event) => {
   const { left, top } = canvas.getBoundingClientRect();
-  const index = Math.floor((event.clientY - top) / map.cell) * map.columns + Math.floor((event.clientX - left) / map.cell);
+  const column = Math.floor((event.clientX - left) / map.cell);
+  // The room beside the last column belongs to no square.
+  const index = column < map.columns ? Math.floor((event.clientY - top) / map.cell) * map.columns + column : -1;
   const here = [];
   for (let at = index * map.each + 1; at <= (index + 1) * map.each; at += 1) if (map.lit.has(at)) here.push(map.lit.get(at));
   tip.hidden = !here.length;

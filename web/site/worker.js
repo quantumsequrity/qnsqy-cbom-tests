@@ -45,7 +45,7 @@ self.onmessage = ({ data }) => {
     }
   } catch (error) {
     // A stop inside the scanner has no text that would help a visitor.
-    self.postMessage({ failed: error instanceof WebAssembly.RuntimeError ? '' : String(error?.message ?? error) });
+    self.postMessage({ failed: error instanceof WebAssembly.RuntimeError ? '' : String(error?.message ?? error), saving: 'save' in data });
   }
 };
 

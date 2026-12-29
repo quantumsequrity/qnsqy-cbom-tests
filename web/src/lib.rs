@@ -84,8 +84,11 @@ impl ReadAt for Chosen {
     }
 
     fn read_at(&self, offset: u64, out: &mut [u8]) -> io::Result<usize> {
+        if offset >= self.size {
+            return Ok(0);
+        }
         if let Some((row, start)) = &self.row {
-            let there = self.size.saturating_sub(offset).min(out.len() as u64);
+            let there = (self.size - offset).min(out.len() as u64);
             let mine = out.get_mut(..there as usize).unwrap_or_default();
             let read = row.blocks.read_at(start + offset, mine, |at, piece| {
                 let read = row.ask(at, piece)?;
@@ -277,7 +280,8 @@ fn given(names: Vec<String>, files: Vec<JsValue>) -> Result<Vec<Given>, JsValue>
 
 /// Scan the files that a visitor chose. `names` are their paths, and `files` in
 /// the same order their contents, or as text the reason why one could not be
-/// opened. `now` is the time in seconds since 1970.
+/// opened: the name of a folder then ends with `/`. `now` is the time in seconds
+/// since 1970.
 ///
 /// # Errors
 ///

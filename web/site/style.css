@@ -3,7 +3,7 @@
 
 :root{
   color-scheme:light dark;
-  --paper:#fff;--ink:#0a0a0a;--change:#ff6b00;--none:#dedbd4;--empty:#f4f2ee;--quiet:#5d594f;--line:#d9d5cc;
+  --paper:#fff;--ink:#0a0a0a;--change:#fa6400;--none:#dedbd4;--empty:#f4f2ee;--quiet:#5d594f;--line:#d9d5cc;
   --display:"Departure Mono",ui-monospace,monospace;--text:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   /* what the report asks for */
   --bg:var(--paper);--fg:var(--ink);--muted:var(--quiet);--panel:var(--empty);--link:#9a3f00;
