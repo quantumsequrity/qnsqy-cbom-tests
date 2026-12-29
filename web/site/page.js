@@ -14,7 +14,7 @@ let busy = null; // the scan that runs
 let loading = true;
 let ready = false;
 let broken = false; // the scanner could not start
-const map = { count: 0, closed: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0, start: true };
+const map = { count: 0, closed: 0, folders: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0, start: true };
 
 // The files that belong to this version of the page, each with its address and
 // its hash (mark.py). The browser refuses one of another version.
@@ -32,16 +32,21 @@ const loaded = load();
 async function load() {
   const get = async (name) => {
     const [address, integrity] = PARTS[name];
-    const answer = await fetch(address, { integrity });
-    if (!answer.ok) throw new Error(name);
-    return answer;
+    const ask = async (cache) => {
+      const answer = await fetch(address, { integrity, cache });
+      if (!answer.ok) throw new Error(name);
+      return answer;
+    };
+    // What came damaged can lie in the cache of the browser. The second time it
+    // is asked for past that.
+    return ask('default').catch(() => ask('reload'));
   };
-  const compiled = 'pkg/qnsqy_cbom_web_bg.wasm';
+  const compile = async (answer) => (answer.headers.get('content-type') === 'application/wasm'
+    ? WebAssembly.compileStreaming(answer) : WebAssembly.compile(await answer.arrayBuffer()));
   const [made, ours, module, examples] = await Promise.all([
     get('pkg/qnsqy_cbom_web.js').then((answer) => answer.text()),
     get('worker.js').then((answer) => answer.text()),
-    WebAssembly.compileStreaming(get(compiled))
-      .catch(async () => WebAssembly.compile(await (await get(compiled)).arrayBuffer())),
+    get('pkg/qnsqy_cbom_web_bg.wasm').then(compile),
     Promise.all(Object.entries(EXAMPLES).map(async ([name, [, path]]) => [name, await (await get(`examples/${path}`)).blob()])),
     document.fonts.load('20px "Departure Mono"').catch(() => {}),
   ]);
@@ -121,27 +126,31 @@ function unusable() {
   say('The scanner could not start. Load this page again, or use the program for your computer, which does the same: npx qnsqy-cbom scan .');
 }
 
-// A page without a result. At the start, and when there is nothing to scan, the
-// field asks for a file. While a scan runs it has squares and their legend.
+// A page without a result: nothing of an old one is left in it. At the start, and
+// when there is nothing to scan, the field asks for a file. While a scan runs it
+// has squares and their legend.
 function clear(text, start) {
-  map.count = 0;
+  label = title = '';
+  map.count = map.closed = map.folders = map.findings = 0;
   map.lit.clear();
   map.start = start;
   tip.hidden = at('result').hidden = at('part').hidden = true;
+  tip.textContent = at('part').textContent = '';
   at('report').shadowRoot?.replaceChildren();
   field.classList.toggle('start', start);
   canvas.setAttribute('aria-hidden', start);
   at('drop').hidden = !start;
-  at('legend').hidden = start;
+  at('legend').hidden = start || broken;
   what.classList.remove('late');
   say(text);
   draw();
 }
 
-// A new choice ends what came before it: a scan that runs or waits, and what is
-// shown. The number says later whether it is still the last one.
+// A new choice ends what came before it: a scan that runs or waits, what is
+// shown, and what the scanner holds. The number says later whether it is still
+// the last one.
 function choose(text, start = false) {
-  if (busy) again();
+  if (busy) again(); else worker?.postMessage({ forget: true });
   waiting = null;
   clear(text, start);
   return choice += 1;
@@ -168,25 +177,31 @@ function send(task) {
 }
 
 // What a person wants to know first: how many files, and what has to change.
-function sentence({ files, closed, squares }) {
+// `closed` are those of the files that could not be read. Something can have been
+// found in one of them all the same, before the place where the reading ended.
+// The folders that could not be opened are none of the files.
+function sentence({ files, closed, folders, squares }) {
   const change = squares.filter((one) => one.change).length;
   const other = squares.length - change;
   const have = (count) => (files === 1 ? 'It has' : `${count === files ? 'All' : number(count)} of them ${count === 1 ? 'has' : 'have'}`);
-  const read = !closed ? ' read.' : files === 1 ? '. It could not be read.' : `, ${number(closed)} could not be read.`;
+  const read = `could not be read${squares.length > files - closed ? ' in full' : ''}.`;
   const all = several(files, 'file');
-  let found = '';
-  if (change) found = `${have(change)} cryptography that has to change${other ? `, ${number(other)} ${other === 1 ? 'has' : 'have'} other cryptography` : ''}.`;
-  else if (other) found = `${have(other)} cryptography. Nothing was found that has to change.`;
-  else if (closed < files) found = 'No cryptography was found.';
-  // The number and its words stay on one line.
-  const first = `${all}${read}`.replaceAll(' ', '\u00a0');
-  return `${title === all ? '' : `${title}, `}${first}\n${found}`;
+  const found = [];
+  if (change) found.push(`${have(change)} cryptography that has to change${other ? `, ${number(other)} ${other === 1 ? 'has' : 'have'} other cryptography` : ''}.`);
+  else if (other) found.push(`${have(other)} cryptography. Nothing was found that has to change.`);
+  else if (closed < files) found.push('No cryptography was found.');
+  if (folders) found.push(`${several(folders, 'folder')} could not be opened.`);
+  const first = `${all}${!closed ? ' read.' : files === 1 ? `. It ${read}` : `, ${number(closed)} ${read}`}`;
+  // A number stays beside its word, and a last word does not stand alone.
+  const text = `${first}\n${found.join(' ')}`.replace(/(\d) /g, '$1\u00a0').replace(/ (\w+\.)/g, '\u00a0$1');
+  return `${title === all ? '' : `${title}, `}${text}`;
 }
 
 function done(result) {
   busy = null;
   map.count = result.files;
   map.closed = result.closed;
+  map.folders = result.folders;
   map.findings = result.findings;
   for (const { number: at, path, change, names } of result.squares) {
     map.lit.set(at, { path, state: change ? 'change' : 'keep', names });
@@ -255,6 +270,7 @@ async function picture() {
   [sheet.width, sheet.height] = [1200, 630];
   const pen = sheet.getContext('2d');
   await document.fonts.load('22px "Departure Mono"').catch(() => {}); // then with other letters
+  if (at('result').hidden) return; // cleared in the meantime
   const write = (text, size, x, y) => {
     pen.font = `${size}px "Departure Mono", monospace`;
     pen.fillStyle = colours.keep;
@@ -268,7 +284,8 @@ async function picture() {
   write(letters.length > 31 ? `${letters.slice(0, 18).join('')}...${letters.slice(-10).join('')}` : title, 55, 50, 88);
   const files = several(map.count, 'file');
   const holding = map.count === 1 && map.findings ? several(map.findings, 'finding') : `${number(map.lit.size)} with cryptography`;
-  const nothing = map.closed ? `${number(map.closed)} could not be read` : 'no cryptography found';
+  const nothing = map.closed ? `${number(map.closed)} could not be read`
+    : map.folders ? `${several(map.folders, 'folder')} could not be opened` : 'no cryptography found';
   write(`${files}, ${map.lit.size ? holding : nothing}`, 33, 50, 142);
   const squares = plan(1100, () => 340);
   pen.save();

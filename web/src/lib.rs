@@ -263,11 +263,20 @@ impl Found {
         self.inventory.scan.files_examined as f64
     }
 
-    /// How many files and folders could not be read.
+    /// How many of them could not be read, or not to their end.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn closed(&self) -> f64 {
-        self.inventory.scan.unreadable_total as f64
+        let scan = &self.inventory.scan;
+        scan.unreadable_total
+            .saturating_sub(scan.unreadable_folders) as f64
+    }
+
+    /// How many folders could not be opened. They are none of the files.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn folders(&self) -> f64 {
+        self.inventory.scan.unreadable_folders as f64
     }
 }
 
@@ -362,15 +371,44 @@ pub fn version() -> String {
 mod tests {
     use super::*;
 
+    /// What is found in files that are held in memory.
+    fn found(files: Vec<Given>, options: &ScanOptions) -> Found {
+        let mut holding = Holding::default();
+        let mut holds = |number, path: &str, found: &[Asset]| holding.add(number, path, found);
+        let inventory = scan_given("some", files, options, &mut holds);
+        Found::of(inventory, holding)
+    }
+
     /// The squares of files that are held in memory.
     fn squares(files: &[(&str, &str)], options: &ScanOptions) -> Vec<serde_json::Value> {
         let files = files.iter();
         let files = files.map(|(name, text)| Given::held(name, text.as_bytes().to_vec()));
-        let mut holding = Holding::default();
-        let mut holds = |number, path: &str, found: &[Asset]| holding.add(number, path, found);
-        let inventory = scan_given("some", files.collect(), options, &mut holds);
-        let squares = Found::of(inventory, holding).squares().unwrap_or_default();
-        serde_json::from_str(&squares).unwrap()
+        let squares = found(files.collect(), options).squares();
+        serde_json::from_str(&squares.unwrap_or_default()).unwrap()
+    }
+
+    /// A closed folder is none of the files: what the page says of them would be
+    /// wrong if it counted there.
+    #[test]
+    #[allow(clippy::float_cmp)] // whole numbers
+    fn closed_files_and_closed_folders_are_counted_apart() {
+        let closed = |name: &str| Given {
+            name: name.to_string(),
+            content: Err("no permission".to_string()),
+        };
+        let files = vec![
+            Given::held("nginx.conf", b"ssl_protocols TLSv1;\n".to_vec()),
+            closed("private/"),
+            closed("key"),
+            closed("ssl/secret/"),
+        ];
+        let mut options = ScanOptions::at(1_800_000_000);
+        for listed in [10, 1] {
+            options.limits.max_unreadable_listed = listed;
+            let found = found(files.clone(), &options);
+            let counts = [found.files(), found.closed(), found.folders()];
+            assert_eq!(counts, [2.0, 1.0, 2.0]);
+        }
     }
 
     /// An archive can hold two files of one name. Each of them has a square.

@@ -27,14 +27,14 @@ async function begin(module) {
 self.onmessage = ({ data }) => {
   if (data.module) { begin(data.module); return; }
   try {
+    if (data.forget || data.scan) { found?.free(); found = null; }
     if (data.scan) {
       const { label, names, files } = data.scan;
       lit = [];
-      if (found) { found.free(); found = null; }
       found = wasm_bindgen.scan(label, names, files, Math.floor(Date.now() / 1000));
       self.postMessage({
         done: {
-          files: found.files, closed: found.closed, findings: found.findings, whole: found.whole, ended: found.ended,
+          files: found.files, closed: found.closed, folders: found.folders, findings: found.findings, whole: found.whole, ended: found.ended,
           squares: JSON.parse(found.squares()), report: text(found.write('html')),
         },
         lit: lit.splice(0),
