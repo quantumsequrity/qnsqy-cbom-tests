@@ -1,4 +1,4 @@
-# Try: what Safari can read of files that its driver chooses
+# Try: files that are chosen in Safari as a person does it
 name: why
 on: { push: { branches: [safari-why] } }
 permissions: {}
@@ -12,4 +12,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with: { name: site, path: site, run-id: "52599296903", github-token: "${{ github.token }}" }
-      - run: sudo safaridriver --enable && node try-mac/why.mjs site
+      - run: bash try-mac/real.sh site
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: real, path: out, retention-days: 3 }
