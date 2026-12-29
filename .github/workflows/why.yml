@@ -1,0 +1,15 @@
+# Try: what Safari can read of files that its driver chooses
+name: why
+on: { push: { branches: [safari-why] } }
+permissions: {}
+jobs:
+  why:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with: { name: site, path: site, run-id: "52599296903", github-token: "${{ github.token }}" }
+      - run: sudo safaridriver --enable && node try-mac/why.mjs site
