@@ -8,10 +8,10 @@
 # when one byte differs. It also stops when a program names a folder of this
 # computer or needs a library that is not part of the system it is for.
 #
-# The programs for macOS need the tools of Apple. scripts/build-macos.sh builds
-# them the same way on a Mac, and RELEASE_MACOS names the folder that it made.
-# They have to come from the same commit and the same Rust, and are packed here
-# with the others.
+# The programs for macOS need the tools of Apple. The workflow macos.yml builds
+# them the same way, on two computers, and RELEASE_MACOS names the folder with
+# its result. They have to come from the same commit and the same Rust, and are
+# packed here with the others.
 #
 # The result is a folder with one archive per system, a package for Debian and
 # one for Red Hat for each kind of Linux, the list of the parts of each program
@@ -80,7 +80,7 @@ for address in "$homepage" "$downloads"; do
   [[ -z "$address" || "$address" =~ ^https://[a-z0-9.-]+/[A-Za-z0-9._/-]+$ ]] || fail "not an address with https: $address"
 done
 if [ "${homepage:+1}" != "${downloads:+1}" ]; then fail "give both addresses, or none"; fi
-if [ -n "$homepage" ] && [ -z "$macos" ]; then fail "set RELEASE_MACOS to the folder that scripts/build-macos.sh made"; fi
+if [ -n "$homepage" ] && [ -z "$macos" ]; then fail "set RELEASE_MACOS to the folder with the result of the workflow macos.yml"; fi
 python3 scripts/gen-licenses.py --check || fail "the licence file is old"
 
 commit="$(git rev-parse HEAD)"
@@ -108,7 +108,7 @@ fi
 
 # The flags for one build. A path that a program would carry is replaced by a
 # short name; of several that fit, the compiler takes the last.
-flags() { # <source folder> <target folder> <target>
+flags() { # <source folder> <target folder> <linux or windows>
   local list=("--remap-path-prefix=$HOME=/home") index
   list+=("--remap-path-prefix=$sysroot=/rust")
   for index in "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*; do
@@ -116,7 +116,7 @@ flags() { # <source folder> <target folder> <target>
   done
   list+=("--remap-path-prefix=$1=/source" "--remap-path-prefix=$2=/build")
   # The linker for Windows would write the time of the build into the program.
-  if [ "$3" = x86_64-pc-windows-gnu ]; then
+  if [ "$3" = windows ]; then
     list+=("-Clink-arg=-Wl,--no-insert-timestamp")
   fi
   local IFS=$'\x1f'
@@ -124,23 +124,31 @@ flags() { # <source folder> <target folder> <target>
 }
 
 build() { # <folder of this pass>
-  local folder="$1" target
+  local folder="$1" target system chosen
   rm -rf "$folder"
   mkdir -p "$folder/source" "$folder/programs"
   git archive "$commit" | tar -x -C "$folder/source"
-  for target in "${targets[@]}"; do
-    echo "building for $target in $(basename "$folder")"
+  # One call for every kind of Linux: they are built at the same time.
+  for system in linux windows; do
+    chosen=()
+    for target in "${targets[@]}"; do
+      case "$target" in *"-$system-"*) chosen+=(--target "$target") ;; esac
+    done
+    [ "${#chosen[@]}" != 0 ] || continue
+    echo "building for $system in $(basename "$folder")"
     (
       cd "$folder/source"
       unset RUSTFLAGS
-      CARGO_ENCODED_RUSTFLAGS="$(flags "$folder/source" "$folder/target" "$target")"
+      CARGO_ENCODED_RUSTFLAGS="$(flags "$folder/source" "$folder/target" "$system")"
       export CARGO_ENCODED_RUSTFLAGS
       export CARGO_TARGET_DIR="$folder/target"
       export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
       export CARGO_TARGET_I686_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
       export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-      cargo build --quiet --release --locked --target "$target"
+      cargo build --quiet --release --locked "${chosen[@]}"
     )
+  done
+  for target in "${targets[@]}"; do
     case "$target" in
       *windows*) cp "$folder/target/$target/release/qnsqy-cbom.exe" "$folder/programs/$target" ;;
       *) cp "$folder/target/$target/release/qnsqy-cbom" "$folder/programs/$target" ;;
