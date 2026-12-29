@@ -1,0 +1,1461 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:a6ec7286-a25a-4cad-80fd-05784e81d920",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-29T10:27:24Z",
+    "lifecycles": [
+      {
+        "phase": "pre-build"
+      },
+      {
+        "phase": "operations"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "qnsqy-cbom",
+          "version": "1.0.0",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b59f3393eddf76654818ddb977575676cadb9ac3b0feba3acef320fb8567ba77"
+            }
+          ]
+        }
+      ]
+    },
+    "component": {
+      "type": "file",
+      "bom-ref": "qnsqy-cbom/scan",
+      "name": ".",
+      "description": "What was scanned. The components of this document are the cryptographic assets found in it."
+    },
+    "properties": [
+      {
+        "name": "qnsqy-cbom:scan.started",
+        "value": "2026-12-29T10:27:24Z"
+      },
+      {
+        "name": "qnsqy-cbom:scan.finished",
+        "value": "2026-12-29T10:27:24Z"
+      },
+      {
+        "name": "qnsqy-cbom:scan.filesExamined",
+        "value": "21"
+      },
+      {
+        "name": "qnsqy-cbom:scan.filesWithAssets",
+        "value": "2"
+      },
+      {
+        "name": "qnsqy-cbom:scan.bytesRead",
+        "value": "29088"
+      },
+      {
+        "name": "qnsqy-cbom:scan.linksNotFollowed",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.specialFilesSkipped",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.binaryNotSearched",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.ignored",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.partlyRead",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.notUnderstood",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.unreadable",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.internalErrors",
+        "value": "0"
+      },
+      {
+        "name": "qnsqy-cbom:scan.complete",
+        "value": "not known"
+      },
+      {
+        "name": "qnsqy-cbom:fips.sources",
+        "value": "FIPS approval of each algorithm: NIST CMVP approved security functions and SSP establishment methods (the SP 800-140C and SP 800-140D lists, read 2026-10-08) and SP 800-131A Rev. 2. It names the algorithm, not a validated implementation, and is not a statement of quantum resistance."
+      },
+      {
+        "name": "qnsqy-cbom:scan.root",
+        "value": "."
+      },
+      {
+        "name": "qnsqy-cbom:scan.codeFiles",
+        "value": "15"
+      },
+      {
+        "name": "qnsqy-cbom:scan.codeReadBy",
+        "value": "Program code: 15 files were read, by their calls of cryptographic functions and their settings of TLS and SSH only. Whether a call ever runs is not known. Cryptography behind a function of the program's own, a macro, reflection or a name put together at run time is not seen."
+      },
+      {
+        "name": "qnsqy-cbom:scan.option.archives",
+        "value": "true"
+      },
+      {
+        "name": "qnsqy-cbom:scan.option.deep",
+        "value": "false"
+      },
+      {
+        "name": "qnsqy-cbom:scan.option.oneFileSystem",
+        "value": "false"
+      },
+      {
+        "name": "qnsqy-cbom:scan.option.recursive",
+        "value": "true"
+      },
+      {
+        "name": "qnsqy-cbom:scan.source.branch",
+        "value": "try-action"
+      },
+      {
+        "name": "qnsqy-cbom:scan.source.note",
+        "value": ".: changes that were not committed are not seen"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/3des-168-cbc",
+      "name": "3DES-168-CBC",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "algorithmFamily": "3DES",
+          "parameterSetIdentifier": "168",
+          "mode": "cbc",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 112,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.3.7"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "reduced"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "legacy-use-only"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "Triple DES: since 2024-01-01 three-key TDEA only for decryption, unwrapping or CMAC verification; two-key TDEA encryption is disallowed (CMVP SP 800-140C list, SP 800-131A Rev. 2 Table 1)"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/aes-256-gcm",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "algorithmFamily": "AES",
+          "parameterSetIdentifier": "256",
+          "mode": "gcm",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt",
+            "tag"
+          ],
+          "classicalSecurityLevel": 256,
+          "nistQuantumSecurityLevel": 5
+        },
+        "oid": "2.16.840.1.101.3.4.1.46"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "resistant"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "approved"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "FIPS 197 in a mode of the SP 800-38 series"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ecdhe",
+      "name": "ECDHE",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "algorithmFamily": "ECDH",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "vulnerable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "conditional"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "ECDH is approved in SP 800-56A Rev. 3 schemes on SP 800-186 curves; the curve was not read"
+        },
+        {
+          "name": "qnsqy-cbom:nist-ir-8547",
+          "value": "deprecated after 2030; disallowed after 2035"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/hmac-sha-1",
+      "name": "HMAC-SHA-1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "algorithmFamily": "HMAC",
+          "cryptoFunctions": [
+            "tag"
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "not-applicable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "approved"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "FIPS 198-1 with an approved hash function"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-kem-768",
+      "name": "ML-KEM-768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "algorithmFamily": "ML-KEM",
+          "parameterSetIdentifier": "768",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate"
+          ],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3
+        },
+        "oid": "2.16.840.1.101.3.4.4.2"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 12,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "post-quantum"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "approved"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "FIPS 203 (every parameter set)"
+        },
+        {
+          "name": "qnsqy-cbom:part.of",
+          "value": "X25519MLKEM768"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa",
+      "name": "RSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "vulnerable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "conditional"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "RSA is approved with a modulus of at least 2048 bits (FIPS 186-5, SP 800-56B Rev. 2, SP 800-131A Rev. 2); the size was not read"
+        },
+        {
+          "name": "qnsqy-cbom:nist-ir-8547",
+          "value": "deprecated after 2030; disallowed after 2035"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa-pkcs1-1.5-enc",
+      "name": "RSA-PKCS1-1.5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "algorithmFamily": "RSAES-PKCS1",
+          "padding": "pkcs1v15",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "vulnerable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "not-approved"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "RSA key transport with the padding of PKCS #1 version 1.5 is disallowed after 2023 (SP 800-131A Rev. 2, Table 5)"
+        },
+        {
+          "name": "qnsqy-cbom:nist-ir-8547",
+          "value": "deprecated after 2030; disallowed after 2035"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa-pkcs1-1.5-sig",
+      "name": "RSA-PKCS1-1.5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "algorithmFamily": "RSASSA-PKCS1",
+          "padding": "pkcs1v15",
+          "cryptoFunctions": [
+            "sign",
+            "verify"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 11,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "vulnerable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "conditional"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "RSA is approved with a modulus of at least 2048 bits (FIPS 186-5, SP 800-56B Rev. 2, SP 800-131A Rev. 2); the size was not read"
+        },
+        {
+          "name": "qnsqy-cbom:nist-ir-8547",
+          "value": "deprecated after 2030; disallowed after 2035"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/x25519",
+      "name": "x25519",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "algorithmFamily": "ECDH",
+          "ellipticCurve": "other/Curve25519",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "classicalSecurityLevel": 128,
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.3.101.110"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 12,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "vulnerable"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "not-approved"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "X25519 and X448 key agreement are not SP 800-56A Rev. 3 schemes"
+        },
+        {
+          "name": "qnsqy-cbom:nist-ir-8547",
+          "value": "deprecated after 2030; disallowed after 2035"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/x25519mlkem768",
+      "name": "X25519MLKEM768",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "combiner",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate"
+          ],
+          "nistQuantumSecurityLevel": 3
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, present"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 12,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "present"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "hybrid"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "conditional"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "a hybrid: its post-quantum part may be FIPS-approved and its classical part may not be; FIPS 140-3 IG D.S lets a hybrid run in an approved mode only with an approved key-derivation step and no security claimed for a part that is not approved"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/code/3des-cbc",
+      "name": "3DES-CBC",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "algorithmFamily": "3DES",
+          "mode": "cbc",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.8,
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.8,
+                "value": "mentioned, referenced"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/Receipt.java",
+            "line": 10,
+            "symbol": "Cipher.getInstance",
+            "additionalContext": "call in source code; whether it ever runs is not known"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "mentioned"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "referenced"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "reduced"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "not-determined"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "the algorithm was not read from the file's structure"
+        },
+        {
+          "name": "qnsqy-cbom:found.by",
+          "value": "call in source code"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "program-code"
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "weak/triple-des [high] 3DES-CBC is a 64-bit block cipher that NIST has retired (Triple DES). It is called in source code; whether the call ever runs is not known."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/code/md5",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "algorithmFamily": "MD5",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.2.5"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.8,
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.8,
+                "value": "mentioned, referenced"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/Receipt.java",
+            "line": 6,
+            "symbol": "MessageDigest.getInstance",
+            "additionalContext": "call in source code; whether it ever runs is not known"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "mentioned"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "referenced"
+        },
+        {
+          "name": "qnsqy-cbom:quantum",
+          "value": "reduced"
+        },
+        {
+          "name": "qnsqy-cbom:fips",
+          "value": "not-determined"
+        },
+        {
+          "name": "qnsqy-cbom:fips.basis",
+          "value": "the algorithm was not read from the file's structure"
+        },
+        {
+          "name": "qnsqy-cbom:found.by",
+          "value": "call in source code"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "program-code"
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "weak/broken-hash [medium] MD5 is a hash function whose collision resistance is broken. The call does not show what the hash is for: for a signature or a password it is not fit, as a check against accidents it does no harm. It is called in source code; whether the call ever runs is not known."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls/c153b5fe959911533c28ff90a5658a4b",
+      "name": "TLS 1.3 settings: nginx, nginx.conf",
+      "description": "The TLS settings one block of a configuration file sets for one protocol version. What the file leaves unset is decided by the TLS library and is not listed.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3",
+          "relatedCryptographicAssets": [
+            {
+              "type": "keyExchange",
+              "ref": "crypto/algorithm/x25519mlkem768"
+            },
+            {
+              "type": "keyExchange",
+              "ref": "crypto/algorithm/x25519"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, configured"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 10,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "configured"
+        },
+        {
+          "name": "qnsqy-cbom:kind",
+          "value": "protocol-settings"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        },
+        {
+          "name": "qnsqy-cbom:tls.certificateFile",
+          "value": "/etc/ssl/shop.pem"
+        },
+        {
+          "name": "qnsqy-cbom:tls.cipherSuites.source",
+          "value": "the list of cipher suites in this file is for TLS 1.2 and earlier: the TLS library decides which ones TLS 1.3 uses, unless they are set elsewhere"
+        },
+        {
+          "name": "qnsqy-cbom:tls.context",
+          "value": "server, line 4"
+        },
+        {
+          "name": "qnsqy-cbom:tls.filesNotLinked",
+          "value": "/etc/ssl/shop.pem (no certificate was found there in this scan) | /etc/ssl/private/shop.key (no private key was found there in this scan)"
+        },
+        {
+          "name": "qnsqy-cbom:tls.groups",
+          "value": "X25519MLKEM768:X25519"
+        },
+        {
+          "name": "qnsqy-cbom:tls.keyFile",
+          "value": "/etc/ssl/private/shop.key"
+        },
+        {
+          "name": "qnsqy-cbom:tls.product",
+          "value": "nginx"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions",
+          "value": "TLS 1.0, TLS 1.2, TLS 1.3"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions.basis",
+          "value": "listed in this file"
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "quantum/classical-fallback [medium] A post-quantum key exchange is configured (X25519MLKEM768), and classical key exchange is still offered (x25519). A session with a peer that lacks the post-quantum one is agreed classically, and a recording of it can be decrypted once a large quantum computer exists."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls/f7eb03ae0753a6cf7d1b813e6a7d0fa2",
+      "name": "TLS 1.2 settings: nginx, nginx.conf",
+      "description": "The TLS settings one block of a configuration file sets for one protocol version. What the file leaves unset is decided by the TLS library and is not listed.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2",
+          "cipherSuites": [
+            {
+              "name": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+              "algorithms": [
+                "crypto/algorithm/ecdhe",
+                "crypto/algorithm/rsa-pkcs1-1.5-sig",
+                "crypto/algorithm/aes-256-gcm"
+              ],
+              "identifiers": [
+                "0xC0",
+                "0x30"
+              ],
+              "tlsGroups": [
+                "X25519"
+              ]
+            },
+            {
+              "name": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+              "algorithms": [
+                "crypto/algorithm/rsa-pkcs1-1.5-enc",
+                "crypto/algorithm/rsa",
+                "crypto/algorithm/3des-168-cbc",
+                "crypto/algorithm/hmac-sha-1"
+              ],
+              "identifiers": [
+                "0x00",
+                "0x0A"
+              ]
+            }
+          ],
+          "relatedCryptographicAssets": [
+            {
+              "type": "keyExchange",
+              "ref": "crypto/algorithm/x25519"
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, configured"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 10,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "configured"
+        },
+        {
+          "name": "qnsqy-cbom:kind",
+          "value": "protocol-settings"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        },
+        {
+          "name": "qnsqy-cbom:tls.certificateFile",
+          "value": "/etc/ssl/shop.pem"
+        },
+        {
+          "name": "qnsqy-cbom:tls.cipherList",
+          "value": "ECDHE-RSA-AES256-GCM-SHA384:DES-CBC3-SHA"
+        },
+        {
+          "name": "qnsqy-cbom:tls.cipherSuites.source",
+          "value": "named in this file"
+        },
+        {
+          "name": "qnsqy-cbom:tls.context",
+          "value": "server, line 4"
+        },
+        {
+          "name": "qnsqy-cbom:tls.filesNotLinked",
+          "value": "/etc/ssl/shop.pem (no certificate was found there in this scan) | /etc/ssl/private/shop.key (no private key was found there in this scan)"
+        },
+        {
+          "name": "qnsqy-cbom:tls.groups",
+          "value": "X25519MLKEM768:X25519"
+        },
+        {
+          "name": "qnsqy-cbom:tls.keyFile",
+          "value": "/etc/ssl/private/shop.key"
+        },
+        {
+          "name": "qnsqy-cbom:tls.product",
+          "value": "nginx"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions",
+          "value": "TLS 1.0, TLS 1.2, TLS 1.3"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions.basis",
+          "value": "listed in this file"
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "weak/triple-des [high] 3DES-168-CBC is a 64-bit block cipher that NIST has retired (Triple DES)."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "quantum/harvest-now-decrypt-later [high] Confidentiality rests on ECDHE, RSA-PKCS1-1.5 and x25519, which a large quantum computer breaks. A copy taken today can be decrypted once such a computer exists. NIST IR 8547: deprecated after 2030, disallowed after 2035. For high value assets and high impact systems of US federal agencies, Executive Order 14412 sets 31 December 2030 (key establishment)."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "lifecycle/hash-function-ends [low] NIST has deprecated SHA-1 for every use that is left, and disallows it in validated modules after 2030. Here: HMAC-SHA-1."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "quantum/signature [medium] Signatures rest on RSA-PKCS1-1.5, which a large quantum computer breaks. A signature made today cannot be forged in the past, so the transition date governs. NIST IR 8547: deprecated after 2030, disallowed after 2035. For high value assets and high impact systems of US federal agencies, Executive Order 14412 sets 31 December 2031 (signatures)."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls/fd017cb00084f0ccef12e58ba34e5bcf",
+      "name": "TLS 1.0 settings: nginx, nginx.conf",
+      "description": "The TLS settings one block of a configuration file sets for one protocol version. What the file leaves unset is decided by the TLS library and is not listed.",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.0",
+          "cipherSuites": [
+            {
+              "name": "TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+              "algorithms": [
+                "crypto/algorithm/rsa-pkcs1-1.5-enc",
+                "crypto/algorithm/rsa",
+                "crypto/algorithm/3des-168-cbc",
+                "crypto/algorithm/hmac-sha-1"
+              ],
+              "identifiers": [
+                "0x00",
+                "0x0A"
+              ]
+            }
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 1.0,
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 1.0,
+                "value": "read, configured"
+              }
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/nginx.conf",
+            "line": 10,
+            "symbol": "nginx"
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "qnsqy-cbom:managed",
+          "value": "true"
+        },
+        {
+          "name": "qnsqy-cbom:basis",
+          "value": "read"
+        },
+        {
+          "name": "qnsqy-cbom:evidence",
+          "value": "configured"
+        },
+        {
+          "name": "qnsqy-cbom:kind",
+          "value": "protocol-settings"
+        },
+        {
+          "name": "qnsqy-cbom:protocol.weakVersion",
+          "value": "TLS 1.0 is enabled"
+        },
+        {
+          "name": "qnsqy-cbom:seenIn",
+          "value": "settings"
+        },
+        {
+          "name": "qnsqy-cbom:tls.certificateFile",
+          "value": "/etc/ssl/shop.pem"
+        },
+        {
+          "name": "qnsqy-cbom:tls.cipherList",
+          "value": "ECDHE-RSA-AES256-GCM-SHA384:DES-CBC3-SHA"
+        },
+        {
+          "name": "qnsqy-cbom:tls.cipherSuites.source",
+          "value": "named in this file"
+        },
+        {
+          "name": "qnsqy-cbom:tls.context",
+          "value": "server, line 4"
+        },
+        {
+          "name": "qnsqy-cbom:tls.filesNotLinked",
+          "value": "/etc/ssl/shop.pem (no certificate was found there in this scan) | /etc/ssl/private/shop.key (no private key was found there in this scan)"
+        },
+        {
+          "name": "qnsqy-cbom:tls.groups",
+          "value": "X25519MLKEM768:X25519"
+        },
+        {
+          "name": "qnsqy-cbom:tls.keyFile",
+          "value": "/etc/ssl/private/shop.key"
+        },
+        {
+          "name": "qnsqy-cbom:tls.product",
+          "value": "nginx"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions",
+          "value": "TLS 1.0, TLS 1.2, TLS 1.3"
+        },
+        {
+          "name": "qnsqy-cbom:tls.versions.basis",
+          "value": "listed in this file"
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "weak/protocol-version [high] TLS 1.0 is enabled."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "weak/triple-des [high] 3DES-168-CBC is a 64-bit block cipher that NIST has retired (Triple DES)."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "quantum/harvest-now-decrypt-later [high] Confidentiality rests on RSA-PKCS1-1.5, which a large quantum computer breaks. A copy taken today can be decrypted once such a computer exists. NIST IR 8547: deprecated after 2030, disallowed after 2035. For high value assets and high impact systems of US federal agencies, Executive Order 14412 sets 31 December 2030 (key establishment)."
+        },
+        {
+          "name": "qnsqy-cbom:finding",
+          "value": "lifecycle/hash-function-ends [low] NIST has deprecated SHA-1 for every use that is left, and disallows it in validated modules after 2030. Here: HMAC-SHA-1."
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "qnsqy-cbom/scan",
+      "dependsOn": [
+        "crypto/code/3des-cbc",
+        "crypto/code/md5",
+        "crypto/protocol/tls/c153b5fe959911533c28ff90a5658a4b",
+        "crypto/protocol/tls/f7eb03ae0753a6cf7d1b813e6a7d0fa2",
+        "crypto/protocol/tls/fd017cb00084f0ccef12e58ba34e5bcf"
+      ]
+    },
+    {
+      "ref": "crypto/algorithm/x25519mlkem768",
+      "dependsOn": [
+        "crypto/algorithm/ml-kem-768",
+        "crypto/algorithm/x25519"
+      ]
+    },
+    {
+      "ref": "crypto/protocol/tls/c153b5fe959911533c28ff90a5658a4b",
+      "dependsOn": [
+        "crypto/algorithm/x25519",
+        "crypto/algorithm/x25519mlkem768"
+      ]
+    },
+    {
+      "ref": "crypto/protocol/tls/f7eb03ae0753a6cf7d1b813e6a7d0fa2",
+      "dependsOn": [
+        "crypto/algorithm/3des-168-cbc",
+        "crypto/algorithm/aes-256-gcm",
+        "crypto/algorithm/ecdhe",
+        "crypto/algorithm/hmac-sha-1",
+        "crypto/algorithm/rsa",
+        "crypto/algorithm/rsa-pkcs1-1.5-enc",
+        "crypto/algorithm/rsa-pkcs1-1.5-sig",
+        "crypto/algorithm/x25519"
+      ]
+    },
+    {
+      "ref": "crypto/protocol/tls/fd017cb00084f0ccef12e58ba34e5bcf",
+      "dependsOn": [
+        "crypto/algorithm/3des-168-cbc",
+        "crypto/algorithm/hmac-sha-1",
+        "crypto/algorithm/rsa",
+        "crypto/algorithm/rsa-pkcs1-1.5-enc"
+      ]
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "unknown",
+      "assemblies": [
+        "qnsqy-cbom/scan"
+      ]
+    }
+  ]
+}
