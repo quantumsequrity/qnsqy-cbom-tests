@@ -37,7 +37,16 @@ jobs:
           environments: ${{ matrix.env }}
           locked: false
           frozen: false
-      - run: pixi run -e ${{ matrix.env }} build-${{ matrix.env }} ${{ matrix.config }}
+      # The script of conda-forge starts its container with a terminal.
+      - if: runner.os == 'Linux'
+        run: script -qec "pixi run -e linux build-linux ${{ matrix.config }}" /dev/null
+        working-directory: staged-recipes
+      - if: runner.os == 'macOS'
+        run: mkdir -p .pixi/macOS-SDKs && pixi run -e osx build-osx ${{ matrix.config }}
+        working-directory: staged-recipes
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: pixi run -e win build-win ${{ matrix.config }}
         working-directory: staged-recipes
   lint:
     runs-on: ubuntu-latest
