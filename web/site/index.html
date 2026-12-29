@@ -58,7 +58,7 @@
       <li><i class="keep"></i>other cryptography</li>
       <li><i class="none"></i>none found</li>
     </ul>
-    <p class="part" id="part" hidden>Some places need a closer look. The report below lists them.</p>
+    <p class="part" id="part" hidden></p>
   </section>
 
   <section class="result" id="result" hidden aria-label="Result">
@@ -85,7 +85,7 @@
     <h2>How do I know that nothing is sent?</h2>
     <p>Load this page, switch the network off and scan: it works the same. Once loaded, the page also tells your browser to refuse further requests, even to its own server. The source of this page is <a href="https://github.com/quantumsequrity/qnsqy-cbom/tree/main/web">in the repository</a>.</p>
     <h2>Whole servers, repositories and pipelines</h2>
-    <p>The program for Linux, macOS and Windows reads more than a browser may. With <code>--deep</code> it also searches binary files for keys and certificates. It is open source, Apache 2.0:</p>
+    <p>The program for Linux, macOS and Windows reads more than a browser may: Safari, for example, leaves out the hidden files of a folder. With <code>--deep</code> it also searches binary files for keys and certificates. It is open source, Apache 2.0:</p>
     <pre><code>npx qnsqy-cbom scan .</code></pre>
   </section>
 </main>

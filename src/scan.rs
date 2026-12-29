@@ -99,8 +99,9 @@ struct Gathered<'a> {
     relations: &'a mut Vec<Relation>,
     room: &'a mut Room,
     unreadable_cap: usize,
-    /// Told of each file that holds something, with its number
-    holds: &'a mut dyn FnMut(u64, &str),
+    /// Told of each file that holds something: its number, its path, and what
+    /// was found in it
+    holds: &'a mut dyn FnMut(u64, &str, &[Asset]),
 }
 
 impl Gathered<'_> {
@@ -145,7 +146,7 @@ impl Gathered<'_> {
                 let empty = found.is_empty();
                 if !empty {
                     self.facts.files_with_assets = self.facts.files_with_assets.saturating_add(1);
-                    (self.holds)(self.facts.files_examined, &location);
+                    (self.holds)(self.facts.files_examined, &location, &found.assets);
                 }
                 // The tables that tell of a program without names are finds. A
                 // library that a file names says nothing about its settings.
@@ -693,12 +694,13 @@ impl Given {
 /// calls this chooses the files.
 ///
 /// `holds` is told of each file in which something was found, also inside an
-/// archive: how many files were read up to this one, and its path.
+/// archive: how many files were read up to this one, its path, and what is in
+/// it. An entry of the inventory names only so many of its places.
 pub fn scan_given(
     label: &str,
     mut files: Vec<Given>,
     options: &ScanOptions,
-    holds: &mut dyn FnMut(u64, &str),
+    holds: &mut dyn FnMut(u64, &str, &[Asset]),
 ) -> Inventory {
     let room = Room::new(options.limits.max_entries);
     let watch = options
@@ -813,7 +815,7 @@ impl Held {
         archives: bool,
         cx: &Ctx<'_>,
         (facts, inventory): (&mut ScanFacts, &mut Inventory),
-        holds: &mut dyn FnMut(u64, &str),
+        holds: &mut dyn FnMut(u64, &str, &[Asset]),
     ) {
         let location = view.rel().to_string();
         let mut gathered = Gathered {
@@ -1020,7 +1022,7 @@ pub fn scan_with(
                     options.archives,
                     &cx,
                     results,
-                    &mut |_, _| {},
+                    &mut |_, _, _| {},
                 );
                 true
             },
@@ -1133,7 +1135,7 @@ mod tests {
         }
         let on_disk = scan(&[dir.path().to_path_buf()], &options()).unwrap();
         let files = files.map(|(name, content)| Given::held(name, content));
-        let given = scan_given("site", files.to_vec(), &options(), &mut |_, _| {});
+        let given = scan_given("site", files.to_vec(), &options(), &mut |_, _, _| {});
         assert_eq!(given.scan.roots, ["site"]);
         for name in ["app.pyz!/in/a.pub", "src/a.py", ".ssh/config"] {
             assert!(all_places(&on_disk).iter().any(|at| at.contains(name)));
@@ -1154,7 +1156,7 @@ mod tests {
         let mut options = options();
         options.limits.max_occurrences = 1;
         let on_disk = scan(&[dir.path().to_path_buf()], &options).unwrap();
-        let given = scan_given("site", files.to_vec(), &options, &mut |_, _| {});
+        let given = scan_given("site", files.to_vec(), &options, &mut |_, _, _| {});
         assert_eq!(all_places(&given), all_places(&on_disk));
     }
 
@@ -1165,7 +1167,7 @@ mod tests {
         // Ed25519 itself, and two of the keys.
         options.limits.max_entries = 3;
         let files = (1..=5).map(|n| Given::held(&format!("{n}.pub"), key_of(n).into_bytes()));
-        let inv = scan_given("site", files.collect(), &options, &mut |_, _| {});
+        let inv = scan_given("site", files.collect(), &options, &mut |_, _, _| {});
         assert!(inv.scan.limits_hit.contains(hit::ENTRIES));
         assert_eq!((places(&inv).len(), inv.scan.files_examined), (2, 3));
     }
@@ -1182,7 +1184,7 @@ mod tests {
         let all = ["a.zip!/a.pub", "b.pub", "c.pub"];
         for most in 1..=3 {
             options.limits.max_files = most as u64;
-            let inv = scan_given("site", files.to_vec(), &options, &mut |_, _| {});
+            let inv = scan_given("site", files.to_vec(), &options, &mut |_, _, _| {});
             assert_eq!(places(&inv), all[..most]);
             assert_eq!(inv.scan.limits_hit.contains(hit::FILES), most < 3);
         }
@@ -1200,7 +1202,7 @@ mod tests {
         files.push(Given::held("c.pub", key_line().into_bytes()));
         let mut options = options();
         options.limits.max_files = 2;
-        let inv = scan_given("etc", files, &options, &mut |_, _| {});
+        let inv = scan_given("etc", files, &options, &mut |_, _, _| {});
         assert_eq!((places(&inv).len(), inv.scan.files_examined), (1, 2));
         assert!(inv.scan.is_incomplete() && inv.scan.limits_hit.is_empty());
         let said = inv.scan.unreadable.iter();
@@ -1223,12 +1225,22 @@ mod tests {
         ];
         let files = files.map(|(name, content)| Given::held(name, content));
         let mut told = Vec::new();
-        let inv = scan_given("site", files.to_vec(), &options(), &mut |number, path| {
-            told.push((number, path.to_string()));
-        });
+        let mut inside: Vec<BTreeSet<String>> = Vec::new();
+        let inv = scan_given(
+            "site",
+            files.to_vec(),
+            &options(),
+            &mut |number, path, found| {
+                told.push((number, path.to_string()));
+                inside.push(found.iter().map(|asset| asset.bom_ref.clone()).collect());
+            },
+        );
         assert_eq!(inv.scan.files_examined, 5);
         let want = [(3, "1.zip!/a.pub"), (5, "3.pub")];
         assert_eq!(told, want.map(|(number, path)| (number, path.to_string())));
+        // The same key is in both: the inventory has it once.
+        let all: BTreeSet<_> = inv.assets().map(|asset| asset.bom_ref.clone()).collect();
+        assert_eq!(inside, [all.clone(), all]);
     }
 
     /// A tar archive in which each entry has the type that is given. The target

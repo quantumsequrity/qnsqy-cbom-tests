@@ -1049,7 +1049,7 @@ mod tests {
                 .iter()
                 .map(|(name, data)| Given::held(name, data.clone()));
             let options = ScanOptions::at(1_800_000_000);
-            scan_given("image", files.collect(), &options, &mut |_, _| {})
+            scan_given("image", files.collect(), &options, &mut |_, _, _| {})
         };
         for files in both_forms() {
             for folder in ["", "some/image/"] {

@@ -36,6 +36,8 @@ jobs:
       - run: cargo install wasm-bindgen-cli --version "$(sed -n 's/^wasm-bindgen = "=\(.*\)"$/\1/p' web/Cargo.toml)" --locked
       - run: cargo clippy --locked -- -D warnings
         working-directory: web
+      - run: cargo test --locked --target x86_64-unknown-linux-gnu
+        working-directory: web
       - run: web/build.sh
       - run: python3 scripts/gen-licenses.py --page --check
       - run: node web/try.mjs

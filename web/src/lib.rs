@@ -7,8 +7,8 @@ mod blocks;
 use blocks::Blocks;
 use js_sys::{Array, Uint8Array};
 use qnsqy_cbom::fsio::ReadAt;
-use qnsqy_cbom::limits::Watch;
-use qnsqy_cbom::model::{Inventory, Severity};
+use qnsqy_cbom::limits::{hit, Watch};
+use qnsqy_cbom::model::{Asset, Inventory, Severity};
 use qnsqy_cbom::output::{render, Format, RenderOptions};
 use qnsqy_cbom::scan::{scan_given, Given, ScanOptions};
 use qnsqy_cbom::walk::order;
@@ -131,17 +131,39 @@ struct Square<'a> {
     names: Vec<&'a str>,
 }
 
+/// The files in which something was found, in the order in which they were read.
+#[derive(Debug, Default)]
+struct Holding {
+    /// The number of each, its path, and the identifiers of what is in it
+    files: Vec<(u64, String, BTreeSet<Rc<str>>)>,
+    /// Each identifier once: one thing can be in many files
+    known: BTreeSet<Rc<str>>,
+}
+
+impl Holding {
+    fn add(&mut self, number: u64, path: &str, found: &[Asset]) {
+        let known = &mut self.known;
+        let ids = found.iter().map(|asset| {
+            let id = known.get(asset.bom_ref.as_str()).cloned();
+            let id = id.unwrap_or_else(|| Rc::from(asset.bom_ref.as_str()));
+            known.insert(Rc::clone(&id));
+            id
+        });
+        self.files.push((number, path.to_string(), ids.collect()));
+    }
+}
+
 /// What a scan found.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct Found {
     inventory: Inventory,
     options: RenderOptions,
-    holding: Vec<(u64, String)>,
+    holding: Holding,
 }
 
 impl Found {
-    fn of(inventory: Inventory, holding: Vec<(u64, String)>) -> Self {
+    fn of(inventory: Inventory, holding: Holding) -> Self {
         let options = RenderOptions {
             timestamp: inventory.scan.started.clone(),
             serial: None,
@@ -177,18 +199,19 @@ impl Found {
         self.inventory.findings.len()
     }
 
-    /// How many different entries there are.
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn entries(&self) -> usize {
-        self.inventory.len()
-    }
-
     /// Whether everything was read.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn whole(&self) -> bool {
         !self.inventory.scan.is_incomplete()
+    }
+
+    /// Whether the scan ended at a limit, before the last file.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        let limits = &self.inventory.scan.limits_hit;
+        limits.contains(hit::ENTRIES) || limits.contains(hit::FILES)
     }
 
     /// The files in which something was found, as JSON.
@@ -214,25 +237,37 @@ impl Found {
                 *change |= weak.is_some_and(|all| all.iter().any(|one| one.is_about(place)));
             }
         }
-        let nothing = Default::default();
-        let squares = self.holding.iter().map(|(number, path)| {
+        let squares = self.holding.files.iter().map(|(number, path, found)| {
             // An archive can hold two files of one name.
-            let (names, change) = at.get(path.as_str()).unwrap_or(&nothing);
+            let (mut names, mut change) = at.get(path.as_str()).cloned().unwrap_or_default();
+            // An entry lists only so many of its places: this may be another.
+            for asset in found.iter().filter_map(|id| self.inventory.get(id)) {
+                let mut weak = weak.get(asset.bom_ref.as_str()).into_iter().flatten();
+                names.insert(asset.name.as_str());
+                change |= weak.any(|one| one.only_at.is_none());
+            }
             Square {
                 number: *number,
                 path,
-                change: *change,
-                names: names.iter().copied().collect(),
+                change,
+                names: names.into_iter().collect(),
             }
         });
         Ok(serde_json::to_string(&squares.collect::<Vec<_>>())?)
     }
 
-    /// How many files were read.
+    /// How many files there were, with those that could not be read.
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn files(&self) -> f64 {
         self.inventory.scan.files_examined as f64
+    }
+
+    /// How many files and folders could not be read.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn closed(&self) -> f64 {
+        self.inventory.scan.unreadable_total as f64
     }
 }
 
@@ -302,10 +337,10 @@ pub fn scan(
         }
         None
     });
-    let mut holding = Vec::new();
-    let inventory = scan_given(label, given, &options, &mut |number, path| {
+    let mut holding = Holding::default();
+    let inventory = scan_given(label, given, &options, &mut |number, path, found| {
         file_holds(number as f64, path);
-        holding.push((number, path.to_string()));
+        holding.add(number, path, found);
     });
     Ok(Found::of(inventory, holding))
 }
@@ -327,23 +362,41 @@ pub fn version() -> String {
 mod tests {
     use super::*;
 
+    /// The squares of files that are held in memory.
+    fn squares(files: &[(&str, &str)], options: &ScanOptions) -> Vec<serde_json::Value> {
+        let files = files.iter();
+        let files = files.map(|(name, text)| Given::held(name, text.as_bytes().to_vec()));
+        let mut holding = Holding::default();
+        let mut holds = |number, path: &str, found: &[Asset]| holding.add(number, path, found);
+        let inventory = scan_given("some", files.collect(), options, &mut holds);
+        let squares = Found::of(inventory, holding).squares().unwrap_or_default();
+        serde_json::from_str(&squares).unwrap()
+    }
+
     /// An archive can hold two files of one name. Each of them has a square.
     #[test]
     fn two_files_of_one_name_both_say_what_is_in_them() {
-        let file = Given::held("a.conf", b"ssl_protocols TLSv1;\n".to_vec());
-        let mut holding = Vec::new();
-        let options = ScanOptions::at(1_800_000_000);
-        let inventory = scan_given("two", vec![file; 2], &options, &mut |number, path| {
-            holding.push((number, path.to_string()));
-        });
-        let squares = Found::of(inventory, holding).squares().unwrap_or_default();
-        let squares: Vec<serde_json::Value> = serde_json::from_str(&squares).unwrap();
+        let file = ("a.conf", "ssl_protocols TLSv1;\n");
+        let squares = squares(&[file; 2], &ScanOptions::at(1_800_000_000));
         assert_eq!(squares.len(), 2);
         for (square, number) in squares.iter().zip(1..) {
             assert_eq!(square["number"], number);
             assert_eq!(square["path"], "a.conf");
             assert_eq!(square["change"], true);
             assert!(!square["names"].as_array().unwrap().is_empty());
+        }
+    }
+
+    /// An entry lists only so many of its places. The files beyond them say
+    /// all the same what is in them, and that it has to change.
+    #[test]
+    fn a_file_beyond_the_listed_places_says_what_is_in_it() {
+        let call = "import hashlib\nhashlib.md5(b'x')\n";
+        let mut options = ScanOptions::at(1_800_000_000);
+        options.limits.max_occurrences = 1;
+        for square in squares(&[("a.py", call), ("b.py", call), ("c.py", call)], &options) {
+            assert_eq!(square["names"], serde_json::json!(["MD5"]), "{square}");
+            assert_eq!(square["change"], true, "{square}");
         }
     }
 }

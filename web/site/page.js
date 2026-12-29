@@ -13,7 +13,7 @@ let loading = true;
 let ready = false;
 let busy = false;
 let broken = false; // the scanner could not start
-const map = { count: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0 };
+const map = { count: 0, closed: 0, findings: 0, lit: new Map(), cell: 12, columns: 1, each: 1, squares: 0 };
 
 // All that the page needs is loaded once. From then on a second policy refuses
 // every further request, and the page works on when the network is gone. The
@@ -85,7 +85,7 @@ function heard(data) {
   if (data.read) {
     map.count = Math.max(map.count, data.read);
     say(`${several(map.count, 'file')} read`, true);
-    draw();
+    drawSoon();
   }
   if (data.done) done(data.done);
   if (data.save) save(data.save);
@@ -144,17 +144,23 @@ function send(task) {
 function done(result) {
   busy = false;
   map.count = result.files;
+  map.closed = result.closed;
   map.findings = result.findings;
   for (const { number: at, path, change, names } of result.squares) {
     map.lit.set(at, { path, state: change ? 'change' : 'keep', names });
   }
   draw();
   const holding = map.lit.size;
-  const parts = [`${label}: ${several(result.files, 'file')} read`];
-  parts.push(holding ? `${number(holding)} with cryptography` : 'no cryptography found');
+  const parts = [`${label}: ${several(result.files, 'file')}${result.closed ? '' : ' read'}`];
+  if (result.closed) parts.push(`${number(result.closed)} could not be read`);
+  if (holding) parts.push(`${number(holding)} with cryptography`);
+  else if (result.closed < result.files) parts.push('no cryptography found');
   if (result.findings) parts.push(several(result.findings, 'finding'));
   say(parts.join(', '));
   at('part').hidden = result.whole;
+  at('part').textContent = result.ended
+    ? 'The scan ended before the last file: the result is as large as it can be in a browser. The program for your computer reads on.'
+    : 'Some places need a closer look. The report below lists them.';
   show(result.report);
   at('result').hidden = false;
 }
@@ -218,7 +224,8 @@ async function picture() {
   write(letters.length > 31 ? `${letters.slice(0, 18).join('')}...${letters.slice(-10).join('')}` : label, 55, 50, 88);
   const files = several(map.count, 'file');
   const holding = map.count === 1 && map.findings ? several(map.findings, 'finding') : `${number(map.lit.size)} with cryptography`;
-  write(`${files}, ${map.lit.size ? holding : 'no cryptography found'}`, 33, 50, 142);
+  const nothing = map.closed ? `${number(map.closed)} could not be read` : 'no cryptography found';
+  write(`${files}, ${map.lit.size ? holding : nothing}`, 33, 50, 142);
   const squares = plan(1100, () => 340);
   pen.save();
   pen.translate(50, 184);
@@ -339,15 +346,26 @@ function plan(wide, most) {
   while (high() > most(0)) each += 1;
   return { cell, each, columns: columns(), squares: Math.ceil(map.count / each) };
 }
-function paint(pen, { cell, each, columns, squares }, rows, { none, keep, change, empty }) {
+// A square shows the most that one of its files says.
+const STATES = ['empty', 'none', 'keep', 'change'];
+function paint(pen, { cell, each, columns, squares }, rows, colours) {
   const size = cell - Math.max(2, Math.round(cell / 6));
-  const box = (index, fill) => {
-    pen.fillStyle = fill;
+  const shown = new Uint8Array(rows * columns).fill(1, 0, squares);
+  for (const [at, { state }] of map.lit) {
+    const index = Math.floor((at - 1) / each);
+    shown[index] = Math.max(shown[index], STATES.indexOf(state));
+  }
+  shown.forEach((state, index) => {
+    pen.fillStyle = colours[STATES[state]];
     pen.fillRect((index % columns) * cell, Math.floor(index / columns) * cell, size, size);
-  };
-  for (let index = 0; index < rows * columns; index += 1) box(index, index < squares ? none : empty);
-  const order = [...map.lit].sort((one, other) => (one[1].state === 'change') - (other[1].state === 'change'));
-  for (const [at, { state }] of order) box(Math.floor((at - 1) / each), state === 'change' ? change : keep);
+  });
+}
+// While a scan runs, news come faster than a slow device can draw.
+let soon = false;
+function drawSoon() {
+  if (soon) return;
+  soon = true;
+  requestAnimationFrame(() => { soon = false; draw(); });
 }
 function draw() {
   const ratio = devicePixelRatio || 1;
