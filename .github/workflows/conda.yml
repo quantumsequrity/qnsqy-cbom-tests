@@ -45,12 +45,14 @@ jobs:
         run: mkdir -p .pixi/macOS-SDKs && pixi run -e osx build-osx ${{ matrix.config }}
         working-directory: staged-recipes
       # The git of the environment looks for certificates in a place that is
-      # empty here. Those of the machine's own git are the same.
+      # empty here. The package with the certificates is in the environment too.
       - if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          GIT_SSL_CAINFO: C:/Program Files/Git/mingw64/etc/ssl/certs/ca-bundle.crt
-        run: pixi run -e win build-win ${{ matrix.config }}
+        run: |
+          $list = "$pwd\.pixi\envs\win\Library\ssl\cacert.pem"
+          if (-not (Test-Path $list)) { throw "no certificates at $list" }
+          $env:GIT_SSL_CAINFO = $list.Replace('\', '/')
+          pixi run -e win build-win ${{ matrix.config }}
         working-directory: staged-recipes
   lint:
     runs-on: ubuntu-latest
