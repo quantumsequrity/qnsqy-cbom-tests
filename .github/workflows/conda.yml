@@ -1,0 +1,59 @@
+# Builds the recipe the way conda-forge does it, with the scripts of staged-recipes.
+name: conda
+on:
+  push:
+    branches: [conda]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.config }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, config: linux64, env: linux}
+          - {os: macos-15, config: osx_arm64, env: osx}
+          - {os: macos-15-intel, config: osx64, env: osx}
+          - {os: windows-latest, config: win64, env: win}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          git clone -q --depth 1 https://github.com/conda-forge/staged-recipes
+          cd staged-recipes
+          git checkout -q -b qnsqy-cbom
+          rm -rf recipes/*
+          mkdir -p recipes/qnsqy-cbom
+          cp ../recipe/recipe.yaml recipes/qnsqy-cbom/
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          manifest-path: staged-recipes/pixi.toml
+          environments: ${{ matrix.env }}
+          locked: false
+          frozen: false
+      - run: pixi run -e ${{ matrix.env }} build-${{ matrix.env }} ${{ matrix.config }}
+        working-directory: staged-recipes
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - run: |
+          git clone -q --depth 1 https://github.com/conda-forge/staged-recipes
+          rm -rf staged-recipes/recipes/*
+          mkdir -p staged-recipes/recipes/qnsqy-cbom
+          cp recipe/recipe.yaml staged-recipes/recipes/qnsqy-cbom/
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          manifest-path: staged-recipes/pixi.toml
+          environments: conda-smithy
+          locked: false
+          frozen: false
+      - run: pixi run -e conda-smithy lint
+        working-directory: staged-recipes
