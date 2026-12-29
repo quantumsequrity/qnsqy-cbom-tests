@@ -99,6 +99,8 @@ struct Gathered<'a> {
     relations: &'a mut Vec<Relation>,
     room: &'a mut Room,
     unreadable_cap: usize,
+    /// Told of each file that holds something, with its number
+    holds: &'a mut dyn FnMut(u64, &str),
 }
 
 impl Gathered<'_> {
@@ -143,6 +145,7 @@ impl Gathered<'_> {
                 let empty = found.is_empty();
                 if !empty {
                     self.facts.files_with_assets = self.facts.files_with_assets.saturating_add(1);
+                    (self.holds)(self.facts.files_examined, &location);
                 }
                 // The tables that tell of a program without names are finds. A
                 // library that a file names says nothing about its settings.
@@ -663,6 +666,89 @@ pub fn scan(roots: &[PathBuf], options: &ScanOptions) -> Result<Inventory> {
     scan_with(None, roots, options)
 }
 
+/// A file that is handed to [`scan_given`].
+#[derive(Debug, Clone)]
+pub struct Given {
+    /// Its path below the folder that is scanned, with `/` between the folders
+    pub name: String,
+    /// Its content
+    pub content: Rc<dyn ReadAt>,
+}
+
+impl Given {
+    /// A file whose content is in memory.
+    #[must_use]
+    pub fn held(name: &str, content: Vec<u8>) -> Self {
+        Self {
+            name: name.to_string(),
+            content: fsio::in_memory(content),
+        }
+    }
+}
+
+/// Scan files that no folder of this computer holds, such as those that a page
+/// in a browser was given. They are read like the files of a folder with the
+/// name `label`. The patterns of [`ScanOptions::ignore`] are not looked at: who
+/// calls this chooses the files.
+///
+/// `holds` is told of each file in which something was found, also inside an
+/// archive: how many files were read up to this one, and its path.
+pub fn scan_given(
+    label: &str,
+    mut files: Vec<Given>,
+    options: &ScanOptions,
+    holds: &mut dyn FnMut(u64, &str),
+) -> Inventory {
+    let room = Room::new(options.limits.max_entries);
+    let watch = options
+        .limits
+        .watch
+        .or_when(Arc::clone(&room.full), hit::ENTRIES);
+    let limits = &Limits {
+        watch,
+        ..options.limits.clone()
+    };
+    let cx = Ctx {
+        limits,
+        now_unix: options.now_unix,
+    };
+    let mut inventory = Inventory::new(limits.max_occurrences);
+    let mut facts = ScanFacts {
+        started: rfc3339(options.now_unix).unwrap_or_default(),
+        roots: vec![label.to_string()],
+        ..ScanFacts::default()
+    };
+    note_options(options, &mut facts);
+    let mut held = Held::new(room);
+    // In the order in which a folder is read.
+    files.sort_by(|one, other| one.name.split('/').cmp(other.name.split('/')));
+    for Given { name, content } in files {
+        if walk::ended(limits, &mut facts) {
+            break;
+        }
+        facts.files_examined = facts.files_examined.saturating_add(1);
+        match FileView::over(&name, content, limits) {
+            Ok(mut view) => {
+                view.lies_at(format!("{label}/{name}"));
+                let results = (&mut facts, &mut inventory);
+                held.file(
+                    (&name, None),
+                    &mut view,
+                    options.archives,
+                    &cx,
+                    results,
+                    holds,
+                );
+            }
+            Err(e) => facts.add_unreadable(&name, false, e.reason(), limits.max_unreadable_listed),
+        }
+    }
+    inventory.scan = facts;
+    held.put_into(&mut inventory);
+    held.finish(&mut inventory, options);
+    inventory
+}
+
 /// What the running Linux system shows: the libraries that programs have
 /// loaded, and what the kernel and the processor offer.
 ///
@@ -677,23 +763,125 @@ pub fn running_system(options: &ScanOptions) -> Inventory {
     inventory
 }
 
-/// Put the finds that were held into the inventory, where equal ones become one
-/// entry. What says which system a folder holds is kept apart.
-fn put_together(
-    inventory: &mut Inventory,
-    systems: &mut Vec<Asset>,
-    assets: &mut Vec<Asset>,
-    relations: &mut Vec<Relation>,
-) {
-    for asset in assets.drain(..) {
-        if system::is_mark(&asset) {
-            systems.push(asset);
-        } else {
-            inventory.insert(asset);
+/// What a scan holds from one file to the next.
+struct Held {
+    room: Room,
+    /// What says which system a folder holds
+    systems: Vec<Asset>,
+    assets: Vec<Asset>,
+    relations: Vec<Relation>,
+    folders: images::Folders,
+}
+
+impl Held {
+    fn new(room: Room) -> Self {
+        Self {
+            room,
+            systems: Vec::new(),
+            assets: Vec::new(),
+            relations: Vec::new(),
+            folders: images::Folders::default(),
         }
     }
-    for relation in relations.drain(..) {
-        inventory.relate(relation);
+
+    /// Read one file, and the files inside it when it is an archive: they are
+    /// read as if they lay on disk. `name` is its path below the root, and
+    /// `path` the one on disk, where there is one.
+    fn file(
+        &mut self,
+        (name, path): (&str, Option<&Path>),
+        view: &mut FileView,
+        archives: bool,
+        cx: &Ctx<'_>,
+        (facts, inventory): (&mut ScanFacts, &mut Inventory),
+        holds: &mut dyn FnMut(u64, &str),
+    ) {
+        let location = view.rel().to_string();
+        let mut gathered = Gathered {
+            facts,
+            assets: &mut self.assets,
+            relations: &mut self.relations,
+            room: &mut self.room,
+            unreadable_cap: cx.limits.max_unreadable_listed,
+            holds,
+        };
+        if system::is_place(name) {
+            if let Ok(Some(content)) = view.full(cx.limits.max_file_bytes) {
+                let found = system::read(name, content, &location);
+                gathered.system(found);
+            }
+        }
+        let mut recorded = gathered.read(view, cx);
+        if archives {
+            let kind = archive::detect(view).unwrap_or_else(|e| {
+                gathered.unreadable(&location, &e, &mut recorded);
+                None
+            });
+            let layer = kind.and_then(|kind| {
+                let mut budget = Budget::of_size(cx.limits, view.size());
+                gathered.read_archive(Input::File(view), kind, 1, &mut budget, cx, recorded)
+            });
+            if let Some(path) = path {
+                self.folders.file(path, view, layer);
+            }
+        }
+        let read = &mut gathered.facts.bytes_read;
+        *read = read.saturating_add(view.bytes_read());
+        let held = self.assets.len() + self.relations.len();
+        if self.folders.is_empty() && held > self.room.most_held() / 2 {
+            self.put_into(inventory);
+        }
+    }
+
+    /// Put the finds that were held into the inventory, where equal ones become
+    /// one entry. What says which system a folder holds is kept apart.
+    fn put_into(&mut self, inventory: &mut Inventory) {
+        for asset in self.assets.drain(..) {
+            if system::is_mark(&asset) {
+                self.systems.push(asset);
+            } else {
+                inventory.insert(asset);
+            }
+        }
+        for relation in self.relations.drain(..) {
+            inventory.relate(relation);
+        }
+    }
+
+    /// The end of a scan: what was found is put together and judged.
+    fn finish(self, inventory: &mut Inventory, options: &ScanOptions) {
+        if self.room.gaps {
+            inventory.forget_missing();
+        }
+        inventory.finish();
+        inventory.scan.systems = system::collect(self.systems);
+        // Encrypted data and signatures are linked to the keys they name.
+        crate::link::link(inventory);
+        crate::hybrids::add_parts(inventory);
+        crate::seen::complete(inventory);
+        assess::assess(inventory);
+        inventory.scan.finished = rfc3339(options.now_unix).unwrap_or_default();
+    }
+}
+
+/// Write down how a scan was made.
+fn note_options(options: &ScanOptions, noted: &mut ScanFacts) {
+    let limits = &options.limits;
+    let mut note = |name: &str, value: String| {
+        noted.options.insert(name.to_string(), value);
+    };
+    note("recursive", options.recursive.to_string());
+    note("oneFileSystem", options.one_file_system.to_string());
+    note("archives", options.archives.to_string());
+    note("deep", limits.deep.to_string());
+    if !limits.programs {
+        note("programs", "false".to_string());
+    }
+    if !limits.functions.is_empty() {
+        note("functions", limits.functions.len().to_string());
+    }
+    if !limits.code {
+        note("code", "false".to_string());
     }
 }
 
@@ -711,7 +899,7 @@ pub fn scan_with(
     if roots.is_empty() && known.is_none() {
         return Err(Error::Usage("no path to scan was given".to_string()));
     }
-    let mut room = Room::new(options.limits.max_entries);
+    let room = Room::new(options.limits.max_entries);
     // Asked by the walk and by the archives before each file.
     let full = Arc::clone(&room.full);
     let watch = options.limits.watch.or_when(full, hit::ENTRIES);
@@ -724,46 +912,13 @@ pub fn scan_with(
     inventory.scan.started = rfc3339(options.now_unix).unwrap_or_default();
     inventory.scan.roots = roots.iter().map(|r| root_label(r)).collect();
     inventory.scan.roots.extend(known_roots);
-    inventory
-        .scan
-        .options
-        .insert("recursive".to_string(), options.recursive.to_string());
-    inventory.scan.options.insert(
-        "oneFileSystem".to_string(),
-        options.one_file_system.to_string(),
-    );
-    inventory
-        .scan
-        .options
-        .insert("archives".to_string(), options.archives.to_string());
-    inventory
-        .scan
-        .options
-        .insert("deep".to_string(), options.limits.deep.to_string());
-    if !options.limits.programs {
-        inventory
-            .scan
-            .options
-            .insert("programs".to_string(), "false".to_string());
-    }
-    if !options.limits.functions.is_empty() {
-        inventory.scan.options.insert(
-            "functions".into(),
-            options.limits.functions.len().to_string(),
-        );
-    }
-    if !options.limits.code {
-        inventory
-            .scan
-            .options
-            .insert("code".to_string(), "false".to_string());
-    }
+    note_options(options, &mut inventory.scan);
     let cx = Ctx {
         limits,
         now_unix: options.now_unix,
     };
     let many = roots.len() > 1;
-    let mut systems = Vec::new();
+    let mut held = Held::new(room);
     for root in roots {
         if let Some(message) = walk::symlink_root_refusal(root) {
             return Err(Error::Refused(message));
@@ -783,9 +938,6 @@ pub fn scan_with(
         };
         // The inventory is filled from inside the walk's callback; the scan
         // facts are handed in by the walk.
-        let mut assets = Vec::new();
-        let mut relations = Vec::new();
-        let mut folders = images::Folders::default();
         let unreadable_cap = limits.max_unreadable_listed;
         let mut scan_facts = std::mem::take(&mut inventory.scan);
         walk::walk(
@@ -830,58 +982,26 @@ pub fn scan_with(
                         return true;
                     }
                 };
-                let mut gathered = Gathered {
-                    facts,
-                    assets: &mut assets,
-                    relations: &mut relations,
-                    room: &mut room,
-                    unreadable_cap,
-                };
-                if system::is_place(&entry.rel) {
-                    if let Ok(Some(content)) = view.full(cx.limits.max_file_bytes) {
-                        let found = system::read(&entry.rel, content, &location);
-                        gathered.system(found);
-                    }
-                }
-                let mut recorded = gathered.read(&mut view, &cx);
-                // The files inside an archive are read as if they lay on disk.
-                if options.archives {
-                    let kind = archive::detect(&mut view).unwrap_or_else(|e| {
-                        gathered.unreadable(&location, &e, &mut recorded);
-                        None
-                    });
-                    let layer = kind.and_then(|kind| {
-                        let mut budget = Budget::of_size(limits, view.size());
-                        let input = Input::File(&mut view);
-                        gathered.read_archive(input, kind, 1, &mut budget, &cx, recorded)
-                    });
-                    folders.file(&entry.abs, &mut view, layer);
-                }
-                gathered.facts.bytes_read =
-                    gathered.facts.bytes_read.saturating_add(view.bytes_read());
-                if folders.is_empty() && assets.len() + relations.len() > room.most_held() / 2 {
-                    put_together(&mut inventory, &mut systems, &mut assets, &mut relations);
-                }
+                let names = (entry.rel.as_str(), Some(entry.abs.as_path()));
+                let results = (facts, &mut inventory);
+                held.file(
+                    names,
+                    &mut view,
+                    options.archives,
+                    &cx,
+                    results,
+                    &mut |_, _| {},
+                );
                 true
             },
         )?;
         inventory.scan = scan_facts;
-        for list in folders.finish(&mut assets) {
+        for list in std::mem::take(&mut held.folders).finish(&mut held.assets) {
             inventory.scan.add_partly_read(&list, unreadable_cap);
         }
-        put_together(&mut inventory, &mut systems, &mut assets, &mut relations);
+        held.put_into(&mut inventory);
     }
-    if room.gaps {
-        inventory.forget_missing();
-    }
-    inventory.finish();
-    inventory.scan.systems = system::collect(systems);
-    // Encrypted data and signatures are linked to the keys they name.
-    crate::link::link(&mut inventory);
-    crate::hybrids::add_parts(&mut inventory);
-    crate::seen::complete(&mut inventory);
-    assess::assess(&mut inventory);
-    inventory.scan.finished = rfc3339(options.now_unix).unwrap_or_default();
+    held.finish(&mut inventory, options);
     Ok(inventory)
 }
 
@@ -952,6 +1072,88 @@ mod tests {
         let inv = scan(&[file], &options()).unwrap();
         assert_eq!(places(&inv), vec!["app.pyz!/a.pub"]);
         assert!(!inv.scan.is_incomplete());
+    }
+
+    /// What is found, with each place of it.
+    fn all_places(inv: &Inventory) -> Vec<String> {
+        let mut all: Vec<String> = inv
+            .assets()
+            .flat_map(|a| a.occurrences.iter().map(move |o| (a, o)))
+            .map(|(a, o)| format!("{} {} {:?}", a.name, o.location, o.line))
+            .collect();
+        all.sort();
+        all
+    }
+
+    /// A page in a browser has no folder: it has names and contents.
+    #[test]
+    fn files_that_are_given_are_read_like_those_of_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip = crate::archive::testing::zip_stored(&[("in/a.pub", key_line().as_bytes())]);
+        let files = [
+            ("src/a.py", b"import hashlib\nhashlib.md5(b'')\n".to_vec()),
+            ("app.pyz", zip),
+            (".ssh/config", b"Host a\nCiphers 3des-cbc\n".to_vec()),
+            ("etc/os-release", b"ID=debian\nVERSION_ID=\"13\"\n".to_vec()),
+            ("notes.zip", b"PK\x03\x04 is no archive".to_vec()),
+            ("empty", Vec::new()),
+        ];
+        for (name, content) in &files {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let on_disk = scan(&[dir.path().to_path_buf()], &options()).unwrap();
+        let files = files.map(|(name, content)| Given::held(name, content));
+        let given = scan_given("site", files.to_vec(), &options(), &mut |_, _| {});
+        assert_eq!(given.scan.roots, ["site"]);
+        for name in ["app.pyz!/in/a.pub", "src/a.py", ".ssh/config"] {
+            assert!(all_places(&on_disk).iter().any(|at| at.contains(name)));
+        }
+        assert_eq!(all_places(&given), all_places(&on_disk));
+        assert_eq!(given.scan.systems.len(), 1);
+        let facts = |inv: &Inventory| {
+            let scan = &inv.scan;
+            (
+                (scan.files_examined, scan.bytes_read, scan.code_files),
+                (scan.files_with_assets, scan.is_incomplete()),
+                (scan.systems.len(), scan.started.clone()),
+                (scan.unreadable.len(), scan.partly_read_files.clone()),
+            )
+        };
+        assert_eq!(facts(&given), facts(&on_disk));
+    }
+
+    /// The limits hold for files that are given, too.
+    #[test]
+    fn a_scan_of_given_files_ends_at_its_limits() {
+        let mut options = options();
+        // Ed25519 itself, and two of the keys.
+        options.limits.max_entries = 3;
+        let files = (1..=5).map(|n| Given::held(&format!("{n}.pub"), key_of(n).into_bytes()));
+        let inv = scan_given("site", files.collect(), &options, &mut |_, _| {});
+        assert!(inv.scan.limits_hit.contains(hit::ENTRIES));
+        assert_eq!((places(&inv).len(), inv.scan.files_examined), (2, 3));
+    }
+
+    /// A page shows each file as it is read, and which of them hold something.
+    #[test]
+    fn it_is_told_which_of_the_given_files_hold_something() {
+        let key = key_line().into_bytes();
+        let zip = crate::archive::testing::zip_stored(&[("empty", b""), ("a.pub", &key)]);
+        let files = [
+            ("3.pub", key.clone()),
+            ("1.zip", zip),
+            ("2.txt", b"no".to_vec()),
+        ];
+        let files = files.map(|(name, content)| Given::held(name, content));
+        let mut told = Vec::new();
+        let inv = scan_given("site", files.to_vec(), &options(), &mut |number, path| {
+            told.push((number, path.to_string()));
+        });
+        assert_eq!(inv.scan.files_examined, 5);
+        let want = [(3, "1.zip!/a.pub"), (5, "3.pub")];
+        assert_eq!(told, want.map(|(number, path)| (number, path.to_string())));
     }
 
     /// A tar archive in which each entry has the type that is given. The target

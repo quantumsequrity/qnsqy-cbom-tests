@@ -187,7 +187,7 @@ struct Folder {
 
 /// Whether the watch ends the scan here. Why is recorded, so that the result
 /// says that it is not whole.
-fn ended(limits: &Limits, facts: &mut ScanFacts) -> bool {
+pub(crate) fn ended(limits: &Limits, facts: &mut ScanFacts) -> bool {
     let why = limits.watch.ends(Some(facts.files_examined));
     if let Some(why) = why {
         facts.limits_hit.insert(why.to_string());
