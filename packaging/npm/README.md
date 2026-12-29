@@ -16,13 +16,9 @@ qnsqy-cbom scan /srv/app --output app.cbom.json
 
 npm downloads the program once, about 10 MB. A scan itself opens no network connection.
 
-These packages are for **Linux** on 64-bit Intel, AMD and ARM, with any distribution, and need Node.js 18 or newer. On other systems use the container image:
+It runs on **Linux** (64-bit Intel, AMD and ARM, any distribution), **macOS** (11 or newer, Apple's processors and Intel) and **Windows** (10 or newer), and needs Node.js 18 or newer.
 
-```sh
-docker run --rm --network none --read-only -v "$PWD:/scan:ro" ghcr.io/quantumsequrity/qnsqy-cbom scan /scan
-```
-
-There are also packages for apt, dnf and Homebrew: [all ways to install it](https://github.com/quantumsequrity/qnsqy-cbom#install).
+There are also packages for apt, dnf, Homebrew and Scoop, and a container image: [all ways to install it](https://github.com/quantumsequrity/qnsqy-cbom#install).
 
 ## Connect an AI agent
 

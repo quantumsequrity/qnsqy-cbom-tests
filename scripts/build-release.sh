@@ -8,6 +8,11 @@
 # when one byte differs. It also stops when a program names a folder of this
 # computer or needs a library that is not part of the system it is for.
 #
+# The programs for macOS need the tools of Apple. scripts/build-macos.sh builds
+# them the same way on a Mac, and RELEASE_MACOS names the folder that it made.
+# They have to come from the same commit and the same Rust, and are packed here
+# with the others.
+#
 # The result is a folder with one archive per system, a package for Debian and
 # one for Red Hat for each kind of Linux, the list of the parts of each program
 # (SBOM, in CycloneDX; also in the archive), SHA256SUMS and BUILD-INFO.txt.
@@ -16,9 +21,9 @@
 #
 # RELEASE_HOMEPAGE and RELEASE_DOWNLOADS are the address of the project and the
 # folder that this release will be fetched from (https). With both, the
-# packages name the project, and a formula for Homebrew is made with the sums
-# of this release, and a manifest for Scoop when there is a program for
-# Windows. Without them neither is made: no file points to an address that is
+# packages name the project, and a formula for Homebrew and a manifest for Scoop
+# are made with the sums of this release, which then needs the programs for all
+# systems. Without them neither is made: no file points to an address that is
 # not known.
 #
 # Needs rustup with the targets installed, python3, readelf, tar and gzip, and
@@ -31,6 +36,7 @@ set -euo pipefail
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
 homepage="${RELEASE_HOMEPAGE:-}"
 downloads="${RELEASE_DOWNLOADS:-}"
+macos="${RELEASE_MACOS:+$(readlink -m "$RELEASE_MACOS")}"
 passes=2
 if [ "${1:-}" = "--once" ]; then passes=1; shift; fi
 out="$(readlink -m "${1:-$root/out/release}")"
@@ -45,6 +51,8 @@ name_of() {
     i686-unknown-linux-musl) echo linux-i686 ;;
     aarch64-unknown-linux-musl) echo linux-aarch64 ;;
     x86_64-pc-windows-gnu) echo windows-x86_64 ;;
+    aarch64-apple-darwin) echo macos-aarch64 ;;
+    x86_64-apple-darwin) echo macos-x86_64 ;;
     *) fail "no name for the target $1" ;;
   esac
 }
@@ -72,6 +80,7 @@ for address in "$homepage" "$downloads"; do
   [[ -z "$address" || "$address" =~ ^https://[a-z0-9.-]+/[A-Za-z0-9._/-]+$ ]] || fail "not an address with https: $address"
 done
 if [ "${homepage:+1}" != "${downloads:+1}" ]; then fail "give both addresses, or none"; fi
+if [ -n "$homepage" ] && [ -z "$macos" ]; then fail "set RELEASE_MACOS to the folder that scripts/build-macos.sh made"; fi
 python3 scripts/gen-licenses.py --check || fail "the licence file is old"
 
 commit="$(git rev-parse HEAD)"
@@ -82,6 +91,20 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "note: this folder holds changes that are not committed. They are not in this build."
 fi
 echo "qnsqy-cbom $version, commit $commit, $(rustc --version)"
+
+# What goes into archives: what is built here, and the programs for macOS.
+packed=("${targets[@]}")
+if [ -n "$macos" ]; then
+  for line in "commit $commit" "$(rustc --version)" "built two times, same bytes"; do
+    grep -qxF "$line" "$macos/BUILD-INFO.txt" || fail "the programs for macOS do not say: $line"
+  done
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    sed -n "s/^\([0-9a-f]\{64\}  $target\)\$/\1/p" "$macos/BUILD-INFO.txt" | (cd "$macos" && sha256sum --check --quiet --strict) \
+      || fail "the program for $target does not have the sum in its BUILD-INFO.txt"
+    [ "$(head -c 4 "$macos/$target" | od -An -tx1 | tr -d ' ')" = cffaedfe ] || fail "$target is no program for macOS"
+    packed+=("$target")
+  done
+fi
 
 # The flags for one build. A path that a program would carry is replaced by a
 # short name; of several that fit, the compiler takes the last.
@@ -123,6 +146,7 @@ build() { # <folder of this pass>
       *) cp "$folder/target/$target/release/qnsqy-cbom" "$folder/programs/$target" ;;
     esac
   done
+  if [ -n "$macos" ]; then cp "$macos"/*-apple-darwin "$folder/programs/"; fi
 }
 
 check_program() { # <program> <target>
@@ -149,7 +173,7 @@ check_program() { # <program> <target>
 pack() { # <folder of this pass>
   local folder="$1" target name tree file
   mkdir -p "$folder/archives"
-  for target in "${targets[@]}"; do
+  for target in "${packed[@]}"; do
     name="qnsqy-cbom-$version-$(name_of "$target")"
     tree="$folder/trees/$name"
     mkdir -p "$tree/docs" "$tree/completions"
@@ -161,6 +185,9 @@ pack() { # <folder of this pass>
     case "$target" in
       *windows*)
         install -m 0644 "$folder/source/packaging/completions/qnsqy-cbom.ps1" "$tree/completions/" ;;
+      *apple*)
+        install -m 0644 "$folder/source/packaging/qnsqy-cbom.1" "$tree/"
+        install -m 0644 "$folder/source/packaging/completions/"* "$tree/completions/" ;;
       *)
         install -m 0644 "$folder/source/packaging/qnsqy-cbom.1" "$folder/source/packaging/Containerfile" "$tree/"
         install -m 0644 "$folder/source/packaging/completions/"* "$tree/completions/" ;;
@@ -181,6 +208,7 @@ pack() { # <folder of this pass>
       *)
         tar --sort=name --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --format=ustar \
           -C "$folder/trees" -cf - "$name" | gzip -n -9 > "$folder/archives/$name.tar.gz"
+        case "$target" in *apple*) continue ;; esac
         (cd "$folder/source" && python3 scripts/gen-packages.py "$tree" "$target" "$SOURCE_DATE_EPOCH" \
           "$folder/archives" ${homepage:+"$homepage"}) > /dev/null || fail "the packages for $target were not made" ;;
     esac
@@ -220,10 +248,11 @@ cp "$first"/archives/* "$out/"
   rustc --version
   echo "linker for Linux: $(rustc -vV | sed -n 's/^LLVM version: /LLD of LLVM /p')"
   if [ -n "$windows" ]; then echo "linker for Windows: $(x86_64-w64-mingw32-gcc --version | head -1)"; fi
+  if [ -n "$macos" ]; then grep '^linker for macOS: ' "$macos/BUILD-INFO.txt"; fi
   if [ "$passes" = 2 ]; then echo "built two times, same bytes"; else echo "built one time: not for a release"; fi
   echo
   echo "SHA-256 of the programs in the archives:"
-  for target in "${targets[@]}"; do
+  for target in "${packed[@]}"; do
     echo "$(sha256sum < "$first/programs/$target" | cut -d' ' -f1)  $(name_of "$target"), $(stat -c %s "$first/programs/$target") bytes"
   done
 } > "$out/BUILD-INFO.txt"
@@ -231,7 +260,9 @@ if [ -n "$homepage" ]; then
   sum_of() { sha256sum < "$out/qnsqy-cbom-$version-$1" | cut -d' ' -f1; }
   pairs=(homebrew.rb.in:qnsqy-cbom.rb)
   sums=(-e "s|%SHA256_LINUX_X86_64%|$(sum_of linux-x86_64.tar.gz)|"
-    -e "s|%SHA256_LINUX_AARCH64%|$(sum_of linux-aarch64.tar.gz)|")
+    -e "s|%SHA256_LINUX_AARCH64%|$(sum_of linux-aarch64.tar.gz)|"
+    -e "s|%SHA256_MACOS_X86_64%|$(sum_of macos-x86_64.tar.gz)|"
+    -e "s|%SHA256_MACOS_AARCH64%|$(sum_of macos-aarch64.tar.gz)|")
   if [ -n "$windows" ]; then
     pairs+=(scoop.json.in:qnsqy-cbom.json)
     sums+=(-e "s|%SHA256_WINDOWS_X86_64%|$(sum_of windows-x86_64.zip)|")

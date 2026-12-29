@@ -2085,6 +2085,35 @@ fn signs_itself(asset: &Asset) -> bool {
     said("x509.selfIssued") == Some("true") && said("x509.selfSigned") != Some("false")
 }
 
+/// What is weak in the signature on a certificate. Of a signature on itself
+/// only the hash is said, for the record: the key is judged as the key.
+fn signature_findings(asset: &Asset, spec: &AlgorithmSpec, out: &mut Vec<Finding>) {
+    if !signs_itself(asset) {
+        weakness_findings(asset, spec, "The issuer's signature", out);
+        return;
+    }
+    let mut own = Vec::new();
+    weakness_findings(
+        asset,
+        spec,
+        "The certificate's signature on itself",
+        &mut own,
+    );
+    own.retain(|found| matches!(found.rule, "weak/broken-hash" | "weak/sha1-signature"));
+    for mut found in own {
+        found.severity = Severity::Info;
+        found.message.push_str(
+            " That is for the record: a certificate that signs itself is trusted because it \
+             stands in a list, and nobody relies on this signature.",
+        );
+        found.advice = "Nothing has to be done about this signature. Sign new certificates with \
+                        SHA-256 or stronger."
+            .to_string();
+        found.source = "RFC 5280, section 6.1: a trust anchor is no part of the certification path";
+        out.push(found);
+    }
+}
+
 fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) {
     let AssetKind::Certificate(cert) = &asset.kind else {
         return;
@@ -2102,7 +2131,6 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
             _ => None,
         });
     let signature = spec_of(inv, cert.signature_algorithm.as_deref());
-    let by_another = !signs_itself(asset);
     // A certificate rests on its key and on the signature of its issuer.
     // Each one that is missing or not known is said, in one finding, and
     // the certificate is then not called post-quantum on the strength of
@@ -2137,16 +2165,11 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
     }
     if let Some(spec) = signature.filter(|spec| spec.family != Family::Unknown) {
         uses.push((spec, Use::Signature));
-        if by_another {
-            weakness_findings(asset, spec, "The issuer's signature", out);
-        }
+        signature_findings(asset, spec, out);
     }
     // A name that is not read as a whole keeps its weak words, and the
     // quantum class of its standing parts.
-    for (spec, role, is_key) in [
-        (key, "The certificate's key", true),
-        (signature, "The issuer's signature", false),
-    ] {
+    for (spec, is_key) in [(key, true), (signature, false)] {
         if let Some(spec) = spec.filter(|spec| spec.family == Family::Unknown) {
             for part in standing(spec) {
                 let how = if is_key {
@@ -2156,25 +2179,17 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
                 };
                 uses.push((part, how));
             }
-            if is_key || by_another {
-                weakness_findings(asset, spec, role, out);
+            if is_key {
+                weakness_findings(asset, spec, "The certificate's key", out);
+            } else {
+                signature_findings(asset, spec, out);
             }
         }
     }
     // Where the links of a certificate disagree, each of them counts.
-    for (role, judged, what, is_key) in [
-        (
-            "publicKey",
-            &cert.subject_public_key,
-            "The certificate's key",
-            true,
-        ),
-        (
-            "algorithm",
-            &cert.signature_algorithm,
-            "The issuer's signature",
-            false,
-        ),
+    for (role, judged, is_key) in [
+        ("publicKey", &cert.subject_public_key, true),
+        ("algorithm", &cert.signature_algorithm, false),
     ] {
         for spec in other_links(inv, asset, &cert.related, role, judged.as_deref()) {
             let how = if is_key {
@@ -2183,8 +2198,10 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
                 Use::Signature
             };
             uses.push((spec, how));
-            if is_key || by_another {
-                weakness_findings(asset, spec, what, out);
+            if is_key {
+                weakness_findings(asset, spec, "The certificate's key", out);
+            } else {
+                signature_findings(asset, spec, out);
             }
         }
     }
@@ -4645,11 +4662,11 @@ mod tests {
     }
 
     /// A root is trusted because it stands in a list, not for its signature on
-    /// itself. So the hash in that signature is no weakness, and the size of
-    /// its key is one.
+    /// itself. So a weak hash in that signature is said for the record, and the
+    /// size of its key counts in full.
     #[test]
-    fn the_signature_of_a_root_on_itself_is_not_called_weak() {
-        let judged = |bits: u32, digest: HashAlg, said: &[(&str, &str)]| -> Vec<&'static str> {
+    fn the_signature_of_a_root_on_itself_is_for_the_record() {
+        let judged = |bits: u32, digest: HashAlg, said: &[(&str, &str)]| {
             let mut found = Found::new();
             certificate(
                 &mut found,
@@ -4666,24 +4683,49 @@ mod tests {
                 root.properties
                     .insert((*name).to_string(), (*value).to_string());
             }
-            rules(&inventory(found))
+            let inv = inventory(found);
+            let words: Vec<(&'static str, Severity)> =
+                inv.findings.iter().map(|f| (f.rule, f.severity)).collect();
+            (words, inv)
         };
+        let deadline = ("quantum/signature", Severity::Medium);
         let own: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "true")];
         // An old root names no identifiers of keys.
         let old: &[(&str, &str)] = &[("x509.selfIssued", "true")];
-        for hash in [HashAlg::Sha1, HashAlg::Md5, HashAlg::Sha256] {
+        for (hash, rule) in [
+            (HashAlg::Sha1, "weak/sha1-signature"),
+            (HashAlg::Md5, "weak/broken-hash"),
+            (HashAlg::Md2, "weak/broken-hash"),
+        ] {
             for said in [own, old] {
-                assert_eq!(judged(2048, hash, said), ["quantum/signature"], "{hash:?}");
+                let (words, inv) = judged(2048, hash, said);
+                assert_eq!(words, [(rule, Severity::Info), deadline], "{hash:?}");
+                let record = inv.findings.iter().find(|f| f.rule == rule).unwrap();
+                assert!(
+                    record.message.contains("nobody relies on"),
+                    "{}",
+                    record.message
+                );
+                assert!(record.source.contains("RFC 5280"), "{}", record.source);
             }
         }
+        assert_eq!(judged(2048, HashAlg::Sha256, own).0, [deadline]);
         assert_eq!(
-            judged(1024, HashAlg::Sha1, own),
-            ["weak/key-size", "quantum/signature"]
+            judged(1024, HashAlg::Sha1, own).0,
+            [
+                ("weak/key-size", Severity::High),
+                ("weak/sha1-signature", Severity::Info),
+                deadline
+            ]
         );
         // Another key has signed: it counts.
         let other: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "false")];
         for said in [other, &[("x509.selfIssued", "false")], &[]] {
-            assert!(judged(2048, HashAlg::Sha1, said).contains(&"weak/sha1-signature"));
+            let (words, _) = judged(2048, HashAlg::Sha1, said);
+            assert!(
+                words.contains(&("weak/sha1-signature", Severity::High)),
+                "{words:?}"
+            );
         }
     }
 

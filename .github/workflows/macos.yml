@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -50,3 +50,26 @@ jobs:
           name: macos
           path: macos
           if-no-files-found: error
+
+  # The program for Apple's processors runs only on such a machine.
+  run:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macos
+          path: macos
+      - run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            chmod +x "macos/$target"
+            "macos/$target" --version
+            "macos/$target" scan docs/samples --quiet --output "$target.json"
+            "macos/$target" validate "$target.json"
+          done

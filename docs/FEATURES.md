@@ -22,12 +22,13 @@ qnsqy-cbom finds the cryptography in your files and tells you what is classical,
 
 * **One scan for everything.** Keys, certificates, settings, program code, compiled programs, archives, container images, disk images and network recordings go through one program and come out as one list.
 * **Classical and post-quantum side by side.** Each algorithm is marked: broken by a quantum computer, weakened by it, or post-quantum. It knows the post-quantum algorithms that NIST has standardized: ML-KEM (FIPS 203), ML-DSA (FIPS 204), SLH-DSA (FIPS 205), and LMS and XMSS (SP 800-208). It also recognizes them in hybrids such as X25519MLKEM768.
+* **What the migration can use already.** The report begins with the libraries that the scanned programs hold or use, and says of each version whether it has post-quantum algorithms: OpenSSL, Go, NSS, GnuTLS, Bouncy Castle and more.
 * **An answer, and not only a list.** Each finding says why it matters, which standard says so, and what to use instead.
 * **A plan.** `plan` sorts the work into stages, names the things that have to be changed together, and says what a step needs.
 * **Two questions about data that has to stay secret.** With `--data-years` and `--migration-years` the plan works out until when the migration has to be finished.
 * **Old systems.** It reads formats from SSH version 1 and the Windows registry to COBOL and the encodings of mainframes, from a backup or an image of the disk.
 * **Offline.** The program has no network code. It works on a device that has no connection at all, and the other applications of the device stay online.
-* **One file.** The program needs no library, no database, no account and no server.
+* **One file, on Linux, macOS and Windows.** The program needs no library of its own, no database, no account and no server.
 * **Made to be repeated.** The same files, the same version, the same options and the same `--timestamp` give the same bytes. So two scans can be compared.
 
 ## What it reads

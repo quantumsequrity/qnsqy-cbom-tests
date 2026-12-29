@@ -64,9 +64,16 @@ for target in $targets; do
   if otool -L "$program" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
     fail "the program for $target needs a library that is not a part of macOS"
   fi
-  codesign --verify --strict "$program" || [ "$target" = x86_64-apple-darwin ] || fail "the signature of the program for $target does not fit"
-  [ "$("$program" --version)" = "qnsqy-cbom $version" ] || fail "the program for $target does not run"
-  echo "$target: needs only libraries of macOS, runs"
+  # Apple's processors start only a program with a signature, of any maker.
+  if [ "$target" = aarch64-apple-darwin ]; then
+    codesign --verify --strict "$program" || fail "the signature of the program for $target does not fit"
+  fi
+  case "$target:$(uname -m)" in
+    x86_64-*:* | aarch64-*:arm64)
+      [ "$("$program" --version)" = "qnsqy-cbom $version" ] || fail "the program for $target does not run"
+      echo "$target: needs only libraries of macOS, runs" ;;
+    *) echo "$target: needs only libraries of macOS, not run here" ;;
+  esac
 done
 echo "two builds in two folders gave the same bytes"
 
