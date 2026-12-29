@@ -1121,6 +1121,43 @@ fn a_file_that_only_a_cloud_store_holds_is_not_read_and_is_named() {
     assert!(says.contains("not on this computer"), "{says}");
 }
 
+/// The files of git at the top of a folder, and a document that is named, are
+/// not fetched either.
+#[cfg(windows)]
+#[test]
+fn what_git_says_and_a_named_document_are_not_fetched() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    let config = root.join(".git").join("config");
+    fs::write(
+        &config,
+        "[remote \"origin\"]\n\turl = https://git.example/filler.git\n",
+    )
+    .unwrap();
+    let list = dir.path().join("list.json");
+    let (tree, to) = (root.to_str().unwrap(), list.to_str().unwrap());
+    let scan = || {
+        let result = run(&["scan", tree, "-q", "--force", "-o", to]);
+        assert_eq!(code(&result), 0, "{}", text(&result.stderr));
+        fs::read_to_string(&list).unwrap()
+    };
+    assert!(scan().contains("git.example/filler"));
+    let mark = |path: &Path| {
+        let marked = Command::new("attrib").arg("+O").arg(path).status();
+        assert!(marked.unwrap().success());
+    };
+    mark(&config);
+    assert!(!scan().contains("git.example/filler"));
+    mark(&list);
+    let result = run(&["validate", to]);
+    let says = text(&result.stderr);
+    assert_eq!(code(&result), 5, "{says}");
+    assert!(says.contains("not on this computer"), "{says}");
+}
+
 /// The list of a folder can be elsewhere too: to list it would fetch it.
 #[cfg(windows)]
 #[test]

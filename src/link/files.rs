@@ -171,8 +171,21 @@ pub(super) fn link(inv: &mut Inventory) -> usize {
 /// `location`.
 fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
     let path = path.replace('\\', "/");
-    // In a copy of a drive of Windows the path stands without its drive.
-    let top = behind_drive(&path).unwrap_or(&path);
+    let inside = location.contains("!/");
+    // The path from the top of what was scanned. In a copy of a drive of
+    // Windows it stands without the drive, and where nothing says which drive
+    // was copied, it is taken for that of the system.
+    let (is_whole, top) = match behind_drive(&path) {
+        Some((drive, rest)) => {
+            let known = !inside
+                && roots
+                    .iter()
+                    .any(|root| behind_drive(&format!("{root}/")).is_some());
+            let of_system = drive.eq_ignore_ascii_case(&b'c');
+            (true, (of_system && !known).then_some(rest))
+        }
+        None => (path.starts_with('/'), Some(path.as_str())),
+    };
     // What stands in front of the path inside the archive or the root.
     let (before, inner) = match location.rfind("!/") {
         Some(at) => location.split_at(at + 2),
@@ -198,9 +211,11 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
             out.push(format!("{before}{whole}"));
         }
     };
-    if top.starts_with('/') {
-        add(before, "", top);
-        if !location.contains("!/") {
+    if is_whole {
+        if let Some(top) = top {
+            add(before, "", top);
+        }
+        if !inside {
             // A root can itself be a whole path of this computer.
             if let [root] = roots {
                 if let Some(rest) = below(&path, root, root.trim_end_matches('/')) {
@@ -222,10 +237,11 @@ fn meant(path: &str, location: &str, roots: &[String]) -> Vec<String> {
     out
 }
 
-/// What follows the drive in a whole path of Windows: `/ssl` in `C:/ssl`.
-fn behind_drive(path: &str) -> Option<&str> {
+/// The letter of the drive in a whole path of Windows, and what follows it:
+/// `C` and `/ssl` in `C:/ssl`.
+fn behind_drive(path: &str) -> Option<(u8, &str)> {
     match path.as_bytes() {
-        [letter, b':', b'/', ..] if letter.is_ascii_alphabetic() => path.get(2..),
+        [letter, b':', b'/', ..] if letter.is_ascii_alphabetic() => Some((*letter, path.get(2..)?)),
         _ => None,
     }
 }
@@ -332,28 +348,41 @@ mod tests {
     #[test]
     fn a_path_with_a_drive_letter_is_looked_for_from_the_top() {
         let conf = "nginx/conf/nginx.conf";
-        // A copy of the drive.
-        for path in ["C:/ssl/a.crt", r"c:\ssl\a.crt", r"D:\\ssl/a.crt"] {
+        // A copy of the drive of the system. Of another drive nothing shows
+        // that it is the one that was copied.
+        for path in ["C:/ssl/a.crt", r"c:\ssl\a.crt"] {
             assert_eq!(places(path, conf, &["drive"]), set(&["ssl/a.crt"]));
+            assert_eq!(
+                places(path, "disk.vhd!/x.conf", &["C:/images"]),
+                set(&["disk.vhd!/ssl/a.crt"])
+            );
         }
+        for root in ["drive", ".", "/mnt/copy", "C:", "C:/nginx"] {
+            assert_eq!(places(r"D:\\ssl/a.crt", conf, &[root]), set(&[]), "{root}");
+            assert_eq!(
+                places("D:/ssl/a.crt", "disk.vhd!/x.conf", &[root]),
+                set(&[])
+            );
+        }
+        assert_eq!(places("D:/ssl/a.crt", conf, &["D:"]), set(&["ssl/a.crt"]));
         // The computer itself, whole and in part, in any letters.
         assert_eq!(places("C:/ssl/a.crt", conf, &["C:"]), set(&["ssl/a.crt"]));
         assert_eq!(
             places("C:/nginx/ssl/a.crt", "conf/nginx.conf", &["C:/nginx"]),
-            set(&["nginx/ssl/a.crt", "ssl/a.crt"])
+            set(&["ssl/a.crt"])
         );
         assert_eq!(
             places("c:/NGINX/ssl/a.crt", "conf/nginx.conf", &["C:/nginx"]),
-            set(&["NGINX/ssl/a.crt", "ssl/a.crt"])
+            set(&["ssl/a.crt"])
         );
         // Another folder that begins alike, and another drive.
         assert_eq!(
             places("C:/nginx2/a.crt", "conf/nginx.conf", &["C:/nginx"]),
-            set(&["nginx2/a.crt"])
+            set(&[])
         );
         assert_eq!(
             places("D:/nginx/a.crt", "conf/nginx.conf", &["C:/nginx"]),
-            set(&["nginx/a.crt"])
+            set(&[])
         );
         // Several roots, each with its name in front.
         assert_eq!(
@@ -362,7 +391,7 @@ mod tests {
                 "C:/nginx/conf/nginx.conf",
                 &["C:/nginx", "C:/ssl"]
             ),
-            set(&["C:/nginx/ssl/a.crt", "C:/ssl/a.crt"])
+            set(&["C:/ssl/a.crt"])
         );
         // A name with a colon is no drive.
         assert_eq!(places("ab:/a.crt", "x.conf", &["."]), set(&["ab:/a.crt"]));

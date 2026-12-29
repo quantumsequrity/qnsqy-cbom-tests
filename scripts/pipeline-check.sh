@@ -88,7 +88,22 @@ if [ -n "$system" ] && command -v gpg > /dev/null; then
   ok "an archive that is not the one on the signed list is refused" "$(is "$(by_version)" 5)"
   release "$wrong" "$sum"
   ok "a list that another key has signed is refused" "$(is "$(by_version)" 5)"
+  # The same key, after we have taken it back.
   release "$right" "$sum"
+  cp "$copy/SIGNING-KEY.asc" "$work/kept.asc"
+  sed 's/^:-----BEGIN/-----BEGIN/' "$GNUPGHOME/openpgp-revocs.d/$right.rev" > "$work/taken-back.asc"
+  gpg --batch --quiet --import "$work/taken-back.asc" 2> /dev/null
+  gpg --batch --armor --export "$right" > "$copy/SIGNING-KEY.asc"
+  ok "a list signed by a key that was taken back is refused" "$(is "$(by_version)" 5)"
+  ok "and it says why" "$(says 'taken back or has expired')"
+  cp "$work/kept.asc" "$copy/SIGNING-KEY.asc"
+  export GNUPGHOME="$work/keys-2"
+  mkdir -m 700 "$GNUPGHOME"
+  right="$(make_key again@example.invalid)"
+  gpg --batch --armor --export "$right" > "$copy/SIGNING-KEY.asc"
+  release "$right" "$sum"
+  ok "a new key of ours is taken" "$(is "$(by_version)" 0)"
+  rm -f cbom.cdx.json
   printf '\n' >> "$work/releases/v7.8.9/SHA256SUMS"
   ok "a list that was changed after it was signed is refused" "$(is "$(by_version)" 5)"
   release "$right" "$sum"

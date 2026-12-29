@@ -727,6 +727,9 @@ pub fn write_file(dest: &Path, bytes: &[u8], overwrite: bool) -> Result<()> {
 ///
 /// When the file cannot be read or is larger than `cap`.
 pub fn read_document(path: &Path, cap: u64) -> Result<Vec<u8>> {
+    if std::fs::metadata(path).is_ok_and(|meta| is_away(&meta)) {
+        return Err(Error::io(path, std::io::Error::other(AWAY)));
+    }
     let file = File::open(path).map_err(|e| Error::io(path, e))?;
     let meta = file.metadata().map_err(|e| Error::io(path, e))?;
     if !meta.is_file() {

@@ -32,7 +32,7 @@ use crate::model::{
 use crate::readers::keys::{NOT_ENCRYPTED, ROUNDS_BY_FUNCTION};
 use crate::readers::network::{INTEGRITY_ONLY, SUITES_OF_RFC_9150};
 use crate::readers::ssh::SSH_CERTIFICATE;
-use crate::readers::x509::NEWER_LIST_DUE;
+use crate::readers::x509::{BY_THE_SIGNATURE, NEWER_LIST_DUE, SELF_SIGNED_BY};
 use crate::readers::{code, containers, program, stored_password, tlsconf, tools};
 use alone::JudgedWith;
 use classify::{
@@ -2072,8 +2072,9 @@ fn password_of_a_device(asset: &Asset) -> Option<Finding> {
     ))
 }
 
-/// Whether a certificate is signed with its own key, as a root is. An old one
-/// has no identifiers of keys, and then its names tell it alone.
+/// Whether a certificate is signed with its own key, as a root is, and the
+/// signature shows it. What the names and the identifiers of keys say is not
+/// enough: another key can have signed, and then its weak hash counts.
 ///
 /// Whoever trusts such a certificate trusts it because it stands in a list,
 /// and nobody relies on its signature. RFC 5280, section 6.1: "When the trust
@@ -2082,7 +2083,7 @@ fn password_of_a_device(asset: &Asset) -> Option<Finding> {
 /// certification path." So a weak hash in that signature is no weakness.
 fn signs_itself(asset: &Asset) -> bool {
     let said = |name: &str| asset.properties.get(name).map(String::as_str);
-    said("x509.selfIssued") == Some("true") && said("x509.selfSigned") != Some("false")
+    said("x509.selfSigned") == Some("true") && said(SELF_SIGNED_BY) == Some(BY_THE_SIGNATURE)
 }
 
 /// What is weak in the signature on a certificate. Of a signature on itself
@@ -2387,8 +2388,10 @@ const USE_NOT_KNOWN: &str = " Whether anything uses it is not known.";
 /// A key that is out of use stays in the report with its findings, because
 /// old data and old signatures rest on it. Each finding says the state:
 /// without it the report would read as if the key was in use. A weak public
-/// key that is out of use is not urgent: it is kept to check what was signed
-/// with it, as a distributor keeps the keys of its older versions.
+/// key for signatures that is out of use is not urgent: it is kept to check
+/// what was signed with it, as a distributor keeps the keys of its older
+/// versions. What was encrypted for a key can still be read by whoever breaks
+/// it, so a key that does or may encrypt stays as it is.
 fn out_of_use(inv: &Inventory, out: &mut [Finding]) {
     for found in out.iter_mut() {
         let Some(asset) = inv.get(&found.asset) else {
@@ -2424,7 +2427,9 @@ fn out_of_use(inv: &Inventory, out: &mut [Finding]) {
         }
         found.message.push('.');
         let kept = matches!(&asset.kind, AssetKind::Material(key)
-            if key.kind == MaterialType::PublicKey && key.state == Some(KeyState::Deactivated));
+            if key.kind == MaterialType::PublicKey && key.state == Some(KeyState::Deactivated)
+                && spec_of(inv, key.algorithm.as_deref())
+                    .is_some_and(|spec| key_use(asset, spec) == Use::Signature));
         if kept && found.category == Category::WeakToday {
             found.severity = found.severity.min(Severity::Low);
             found.advice = "Nothing new rests on it. Keep it only as long as old signatures are \
@@ -4689,25 +4694,25 @@ mod tests {
             (words, inv)
         };
         let deadline = ("quantum/signature", Severity::Medium);
-        let own: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "true")];
-        // An old root names no identifiers of keys.
-        let old: &[(&str, &str)] = &[("x509.selfIssued", "true")];
+        let own: &[(&str, &str)] = &[
+            ("x509.selfIssued", "true"),
+            ("x509.selfSigned", "true"),
+            ("x509.selfSignedBy", "signature"),
+        ];
         for (hash, rule) in [
             (HashAlg::Sha1, "weak/sha1-signature"),
             (HashAlg::Md5, "weak/broken-hash"),
             (HashAlg::Md2, "weak/broken-hash"),
         ] {
-            for said in [own, old] {
-                let (words, inv) = judged(2048, hash, said);
-                assert_eq!(words, [(rule, Severity::Info), deadline], "{hash:?}");
-                let record = inv.findings.iter().find(|f| f.rule == rule).unwrap();
-                assert!(
-                    record.message.contains("nobody relies on"),
-                    "{}",
-                    record.message
-                );
-                assert!(record.source.contains("RFC 5280"), "{}", record.source);
-            }
+            let (words, inv) = judged(2048, hash, own);
+            assert_eq!(words, [(rule, Severity::Info), deadline], "{hash:?}");
+            let record = inv.findings.iter().find(|f| f.rule == rule).unwrap();
+            assert!(
+                record.message.contains("nobody relies on"),
+                "{}",
+                record.message
+            );
+            assert!(record.source.contains("RFC 5280"), "{}", record.source);
         }
         assert_eq!(judged(2048, HashAlg::Sha256, own).0, [deadline]);
         assert_eq!(
@@ -4718,9 +4723,15 @@ mod tests {
                 deadline
             ]
         );
-        // Another key has signed: it counts.
+        // Another key has signed, or nothing shows which one: it counts.
         let other: &[(&str, &str)] = &[("x509.selfIssued", "true"), ("x509.selfSigned", "false")];
-        for said in [other, &[("x509.selfIssued", "false")], &[]] {
+        let names: &[(&str, &str)] = &[("x509.selfIssued", "true")];
+        let says_so: &[(&str, &str)] = &[
+            ("x509.selfIssued", "true"),
+            ("x509.selfSigned", "true"),
+            ("x509.selfSignedBy", "identifiers"),
+        ];
+        for said in [other, names, says_so, &[("x509.selfIssued", "false")], &[]] {
             let (words, _) = judged(2048, HashAlg::Sha1, said);
             assert!(
                 words.contains(&("weak/sha1-signature", Severity::High)),
@@ -4733,27 +4744,26 @@ mod tests {
     /// signatures can be checked. Nothing new rests on them.
     #[test]
     fn a_public_key_that_is_out_of_use_is_not_urgent() {
-        let judged = |kind: MaterialType, state: Option<KeyState>| {
+        let judged_with = |family, encrypts: Option<&str>, kind, state: Option<KeyState>| {
             let mut found = Found::new();
-            let spec = AlgorithmSpec::new(Family::Dsa).bits(1024);
+            let spec = AlgorithmSpec::new(family).bits(1024);
             let algorithm = keys::emit_algorithm(&mut found, &spec, Basis::Read, &occ(), &[], None);
             let mut key = MaterialAsset::new(kind);
             key.algorithm = Some(algorithm);
             key.state = state;
             let name = "crypto/key/x".to_string();
             let kind = AssetKind::Material(Box::new(key));
-            found.add(Asset::new(
-                name,
-                "key".to_string(),
-                kind,
-                Basis::Read,
-                occ(),
-            ));
+            let mut asset = Asset::new(name, "key".to_string(), kind, Basis::Read, occ());
+            if let Some(value) = encrypts {
+                asset = asset.with("key.usedForConfidentiality", value);
+            }
+            found.add(asset);
             let inv = inventory(found);
             let size = inv.findings.iter().find(|f| f.rule == "weak/key-size");
             let size = size.unwrap();
             (size.severity, size.advice.to_string())
         };
+        let judged = |kind, state| judged_with(Family::Dsa, None, kind, state);
         let (severity, advice) = judged(MaterialType::PublicKey, Some(KeyState::Deactivated));
         assert_eq!(severity, Severity::Low);
         assert!(advice.contains("old signatures"), "{advice}");
@@ -4766,6 +4776,20 @@ mod tests {
             let (severity, advice) = judged(kind, state);
             assert_eq!(severity, Severity::High, "{kind:?} {state:?}");
             assert!(advice.contains("Replace the key"), "{advice}");
+        }
+        // What was encrypted for a key stays readable for whoever breaks it,
+        // and an RSA key of which nothing is said may have encrypted.
+        let (key, out_of_use) = (MaterialType::PublicKey, Some(KeyState::Deactivated));
+        for (family, encrypts, expected) in [
+            (Family::Rsa, Some("false"), Severity::Low),
+            (Family::Rsa, Some("true"), Severity::High),
+            (Family::Rsa, None, Severity::High),
+            (Family::ElGamal, None, Severity::High),
+        ] {
+            let (severity, advice) = judged_with(family, encrypts, key, out_of_use);
+            assert_eq!(severity, expected, "{family:?} {encrypts:?}");
+            let said = advice.contains("old signatures");
+            assert_eq!(said, expected == Severity::Low, "{advice}");
         }
     }
 

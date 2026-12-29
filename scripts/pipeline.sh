@@ -74,7 +74,7 @@ system_of() {
 
 # Find the archive of a release and its sum, by the signature of the release.
 from_release() { # sets archive and sum
-  local own version releases key system list="$folder/SHA256SUMS" keys="$folder/keys"
+  local own version releases key system said list="$folder/SHA256SUMS" keys="$folder/keys"
   own="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   version="${CBOM_VERSION:-$(sed -n 's/^version = "\(.*\)"$/\1/p' "$own/Cargo.toml" 2> /dev/null || true)}"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "set CBOM_VERSION to a released version, for example 1.1.0"
@@ -89,10 +89,11 @@ from_release() { # sets archive and sum
   fetch "$releases/SHA256SUMS.asc" "$list.asc"
   mkdir -m 700 "$keys"
   GNUPGHOME="$keys" gpg --batch --quiet --import "$own/SIGNING-KEY.asc" 2> /dev/null || refuse "SIGNING-KEY.asc could not be read"
-  if ! GNUPGHOME="$keys" gpg --batch --status-fd 1 --verify "$list.asc" "$list" 2> /dev/null |
-    grep -q "^\[GNUPG:\] VALIDSIG .*$key"; then
-    refuse "the list of sums of version $version is not signed by our key"
-  fi
+  said="$(GNUPGHOME="$keys" gpg --batch --status-fd 1 --verify "$list.asc" "$list" 2> /dev/null || true)"
+  grep -q "^\[GNUPG:\] VALIDSIG .*$key" <<< "$said" || refuse "the list of sums of version $version is not signed by our key"
+  # GOODSIG: a signature of a key that is neither revoked nor expired.
+  grep -q '^\[GNUPG:\] GOODSIG ' <<< "$said" ||
+    refuse "the key that signed version $version was taken back or has expired: use a newer version"
   echo "version $version: the signature of the release is right"
   archive="$releases/qnsqy-cbom-$version-$system"
   sum="$(sed -n "s/^\([0-9a-f]\{64\}\)  qnsqy-cbom-$version-$system\$/\1/p" "$list")"
