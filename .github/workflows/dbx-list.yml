@@ -1,0 +1,50 @@
+# Makes the list of one project with the tool of our library cbom-examples, on GitHub's machine, because its source is large.
+#
+# Nothing of the project is run. The job has no right to write, and only the cleaned lists leave it.
+name: List of DBX
+
+on:
+  push:
+    branches: [dbx-list]
+
+permissions: {}
+
+concurrency:
+  group: dbx-list
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan (${{ matrix.row }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        row: [all, source]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: quantumsequrity/cbom-examples
+          ref: d6e85617f782a25ad11563bcb3eeea989a42b346
+          path: library
+          persist-credentials: false
+      - name: Add the row of the project
+        env:
+          ROW: ${{ matrix.row }}
+        run: python3 -I tools/add_row.py "rows/$ROW.json" library/tools/projects.json
+      - name: Make the list and check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I library/tools/library.py one dbx --ref v0.6.86 --out "$RUNNER_TEMP/lists"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dbx-${{ matrix.row }}
+          path: ${{ runner.temp }}/lists
+          if-no-files-found: error
+          retention-days: 3

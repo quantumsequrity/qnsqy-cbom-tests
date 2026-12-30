@@ -1,0 +1,1 @@
+{"key": "dbx", "name": "DBX", "about": "database client", "repo": "t8y2/dbx", "find": "release", "tag": "v{version}", "ignore": ["agents/drivers/*/libs", "packages/mcp-darwin-arm64/bin", "vendor/webview2-com-sys"]}
