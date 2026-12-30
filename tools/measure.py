@@ -74,7 +74,8 @@ def ask(recorder, number, client, tls, groups, address, server):
         time.sleep(0.1)
         if not recorder.open:
             break
-    return answer, [{k: v for k, v in c.items() if k != 'label'} for c in recorder.of(number)]
+    load = re.search(r'INSTRUMENTATION_RESULT: load=(\d+)', said)
+    return answer, int(load.group(1)) if load else None, [{k: v for k, v in c.items() if k != 'label'} for c in recorder.of(number)]
 
 
 def main(out, small):
@@ -94,9 +95,9 @@ def main(out, small):
     cases += [('trust', what, wanted, *w, address, s) for w in ways if not w[2] for what, address, s, wanted in TRUST]
     with (out / 'cases.jsonl').open('w') as file:
         for number, (kind, what, wanted, client, tls, groups, address, server) in enumerate(cases, 1):
-            answer, connections = ask(recorder, number, client, tls, groups, address, server)
+            answer, load, connections = ask(recorder, number, client, tls, groups, address, server)
             file.write(json.dumps({'case': number, 'kind': kind, 'what': what, 'wanted': wanted, 'client': client, 'tls': tls, 'groups': groups,
-                                   'server': server, 'answer': answer, 'connections': connections}) + '\n')
+                                   'server': server, 'answer': answer, 'load_ms': load, 'connections': connections}) + '\n')
             file.flush()
             print(f'{number}/{len(cases)} {client} | {tls} | {"property" if groups else "-"} | {what or server}: {answer[:300]}', flush=True)
 

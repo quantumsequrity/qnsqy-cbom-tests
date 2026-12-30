@@ -55,13 +55,18 @@ def table(head, rows):
 def main(folders):
     runs = []
     for folder in folders:
+        if not (folder / 'cases.jsonl').exists():
+            print(f'{folder.name}: no result, see the log of this job\n')
+            continue
         facts = json.loads((folder / 'device.json').read_text())
         cases = [json.loads(line) for line in (folder / 'cases.jsonl').read_text().splitlines()]
-        runs.append((facts, cases))
-    runs.sort(key=lambda r: (float(r[0]['api_full'] or r[0]['api']), r[0]['build'], r[0]['target']))
+        image = folder.name.split('-', 1)[-1]  # api-36-ext19: the number is the API level of the image, ext the level of its modules
+        facts['android'] += f' ({image})'
+        runs.append((float(re.match(r'[0-9.]+|', image).group(0) or 0), image, facts, cases))
+    runs = [run[2:] for run in sorted(runs, key=lambda run: run[:2])]
 
     print('### The devices\n')
-    table(['Android', 'API', 'Security patch', 'Conscrypt module', 'WebView', 'App targets'],
+    table(['Android (image)', 'API', 'Security patch', 'Conscrypt module', 'WebView', 'App targets'],
           [(f['android'], f['api_full'] or f['api'], f['patch'], f['conscrypt'], f['webview'], f['target']) for f, _ in runs])
 
     print('### What the app offers, and what it gets\n')

@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
+import java.security.Provider
 import java.security.Security
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,6 +40,7 @@ import org.conscrypt.Conscrypt
 class Probe : Instrumentation() {
     private lateinit var options: Bundle
     private var page: WebView? = null
+    private var loading = 0L // milliseconds until the Conscrypt in this app is ready
 
     override fun onCreate(arguments: Bundle) {
         super.onCreate(arguments)
@@ -53,11 +55,14 @@ class Probe : Instrumentation() {
         } catch (e: Throwable) {
             "FAILED " + generateSequence(e) { it.cause }.joinToString(" <- ") { "${it.javaClass.name}: ${it.message}" }
         }
-        finish(0, Bundle().apply { putString("answer", answer.replace(Regex("\\s+"), " ")) })
+        finish(0, Bundle().apply {
+            putString("answer", answer.replace(Regex("\\s+"), " "))
+            putString("load", loading.toString())
+        })
     }
 
     private fun request(client: String, tls: String, url: String): String {
-        if (tls == "first") Security.insertProviderAt(Conscrypt.newProvider(), 1)
+        if (tls == "first") Security.insertProviderAt(provider(), 1)
         return when (client) {
             "HttpsURLConnection" -> {
                 if (tls == "given") HttpsURLConnection.setDefaultSSLSocketFactory(bundled())
@@ -77,8 +82,13 @@ class Probe : Instrumentation() {
             .trustManagers.filterIsInstance<X509TrustManager>().single()
     }
 
+    private fun provider(): Provider {
+        val start = System.nanoTime()
+        return Conscrypt.newProvider().also { loading = (System.nanoTime() - start) / 1_000_000 }
+    }
+
     private fun bundled(): SSLSocketFactory =
-        SSLContext.getInstance("TLS", Conscrypt.newProvider()).apply { init(null, arrayOf(trust), null) }.socketFactory
+        SSLContext.getInstance("TLS", provider()).apply { init(null, arrayOf(trust), null) }.socketFactory
 
     private fun read(connection: HttpURLConnection): String {
         connection.connectTimeout = 20_000

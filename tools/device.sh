@@ -13,6 +13,10 @@ echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sud
 sudo udevadm control --reload-rules
 sudo udevadm trigger --name-match=kvm
 
+# The emulator needs the sound library even without sound
+sudo apt-get update -qq
+sudo apt-get install -y -qq libpulse0 > /dev/null
+
 # An older sdkmanager does not know names such as android-37.0, then its newest version is needed
 "$tools/sdkmanager" --list > list.log 2>&1 || true
 if ! grep -qF "$image " list.log; then
@@ -26,7 +30,9 @@ df -h / | tail -1
 
 echo no | "$tools/avdmanager" create avd --force --name probe --package "$image" --device pixel_5 > avd.log 2>&1 || { cat avd.log; exit 1; }
 printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=4096M\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/probe.avd/config.ini"
-"$ANDROID_HOME/emulator/emulator" -version | head -1
+LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib" ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" | grep 'not found' || true
+"$ANDROID_HOME/emulator/emulator" -version > version.log 2>&1 || true
+grep -m 1 'version' version.log || cat version.log
 nohup "$ANDROID_HOME/emulator/emulator" -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim \
   -camera-back none -camera-front none > emulator.log 2>&1 &
 emulator=$!
