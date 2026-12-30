@@ -1,3 +1,16 @@
+diff --git a/platforms/android/app/proguard-rules.pro b/platforms/android/app/proguard-rules.pro
+index 19e2a7f..ab8f036 100644
+--- a/platforms/android/app/proguard-rules.pro
++++ b/platforms/android/app/proguard-rules.pro
+@@ -20,6 +20,8 @@
+ # Utils.generateThreadDump(), which does not exist on Android. That method is
+ # never reached on Android, so ignore the missing Java SE classes.
+ -dontwarn java.lang.management.**
++# The same goes for its forwarding of Unix domain sockets, which Acode does not use.
++-dontwarn java.net.UnixDomainSocketAddress
+ 
+ # Tink (via androidx.security-crypto) references compile-time-only Error Prone
+ # annotations. The store flavor gets them through Play services; F-Droid does not.
 diff --git a/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/MlKemKeyExchange.kt b/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/MlKemKeyExchange.kt
 new file mode 100644
 index 0000000..75b2d21
