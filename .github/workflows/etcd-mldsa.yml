@@ -1,0 +1,91 @@
+# Which releases of etcd, etcdctl and kube-apiserver work with ML-DSA
+# certificates, and can a running cluster move to them while clients write?
+# README.md says which file does what.
+name: etcd-mldsa
+
+on:
+  push:
+    branches: [etcd-mldsa]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etcd-mldsa
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  versions:
+    name: releases that work with ML-DSA certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - name: The releases, and the same tags built with Go 1.27.5
+        run: >
+          ./get.sh bin etcd-3.5.37 etcd-3.6.18 etcd-3.7.5
+          kube-apiserver-1.35.12 kube-apiserver-1.36.8 kube-apiserver-1.37.4 kube-apiserver-1.38.0
+
+      - name: Certificates
+        run: |
+          docker build -q -t localhost/openssl - <<< $'FROM alpine:3.23\nRUN apk add --no-cache openssl'
+          mkdir certs
+          for alg in ML-DSA-44 ML-DSA-65 ML-DSA-87; do
+            docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w localhost/openssl sh certs.sh "certs/$alg" "$alg"
+          done
+
+      - name: Try each of them
+        run: |
+          mkdir work
+          python3 -I versions.py bin certs work | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+
+  rotation:
+    name: a running cluster moves to ML-DSA certificates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - name: etcd 3.7.5 as released and built with Go 1.27.5, kube-apiserver 1.38.0
+        run: |
+          ./get.sh bin etcd-3.7.5 kube-apiserver-1.38.0
+          (cd rotate && CGO_ENABLED=0 GOTOOLCHAIN=local go build -o ../bin/rotate .)
+
+      - name: Certificates
+        run: |
+          docker build -q -t localhost/openssl - <<< $'FROM alpine:3.23\nRUN apk add --no-cache openssl'
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w localhost/openssl sh certs.sh certs ML-DSA-65
+
+      - name: The rotation, with three writers and a watcher
+        run: |
+          mkdir work
+          bin/rotate -mode rotate -released bin/etcd-3.7.5/etcd -rebuilt bin/etcd-3.7.5-go1.27.5/etcd \
+            -apiserver bin/kube-apiserver-1.38.0 -certs certs -work work 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+
+      - name: The same with one member left on the released build
+        if: always()
+        run: |
+          echo >> "$GITHUB_STEP_SUMMARY"
+          mkdir work-behind
+          bin/rotate -mode behind -released bin/etcd-3.7.5/etcd -rebuilt bin/etcd-3.7.5-go1.27.5/etcd \
+            -certs certs -work work-behind 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
