@@ -98,6 +98,9 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           [ ! -e work/red ]
 
-      - name: What Keycloak said, when something is missing
+      - name: What the servers and Keycloak said, when something is missing
         if: failure()
-        run: grep -hE 'ERROR|Caused by|started in' work/keycloak-*.log | cut -c1-260 | sort | uniq -c | sort -rn | head -40
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          for n in $(docker ps -a --filter status=exited --format '{{.Names}}'); do echo "$n:"; docker logs "$n" 2>&1 | tail -5; done
+          grep -hE 'ERROR|Caused by|started in' work/keycloak-*.log | cut -c1-260 | sort | uniq -c | sort -rn | head -40

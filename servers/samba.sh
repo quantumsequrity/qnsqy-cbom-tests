@@ -18,7 +18,11 @@ sys.exit(samba_tool("domain", "provision", "--realm=EXAMPLE.ORG", "--domain=EXAM
                     "--use-rfc2307", "--adminpass=Aa1-" + os.environ["ADMIN_PW"], *[f"--option=tls {k} = {v}" for k, v in tls.items()]) or 0)
 END
 samba-tool user create alice "Aa1-$USER_PW" --given-name=Alice --surname=Example --mail-address=alice@example.org > /dev/null
-samba -F --no-process-group --option="server services = ldap, cldap, kdc" > /samba.log 2>&1 &
-for i in $(seq 30); do (exec 3<>/dev/tcp/127.0.0.1/636) 2>/dev/null && break; sleep 1; done
-echo "slapd starting"
-wait
+# Only the LDAP part: the Kerberos part would need a realm in krb5.conf, and takes everything down without one.
+samba -F --no-process-group --option="server services = ldap" > /samba.log 2>&1 &
+for i in $(seq 30); do
+  if (exec 3<>/dev/tcp/127.0.0.1/636) 2>/dev/null; then echo "slapd starting"; wait; exit 1; fi
+  sleep 1
+done
+echo "Samba does not listen"; tail -5 /samba.log /var/log/samba/log.samba
+exit 1

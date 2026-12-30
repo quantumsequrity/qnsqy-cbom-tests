@@ -135,8 +135,10 @@ def measure(name, mode, realm_id):
     time.sleep(0.6)
     wire = [json.loads(x) for x in lines(work / "watch.jsonl")[seen:]]
     wire = [w for w in wire if w["server"] == name and w["mode"] == mode]
-    row["connections"] = len(wire)
+    row["connections"] = sum("client_hello" in w for w in wire)
+    row["refused"] = sum("error" in w for w in wire)
     row["agreed"] = sorted({" ".join(filter(None, [w.get("version"), w.get("group")])) if "suite" in w else "nothing" for w in wire})
+    wire = [w for w in wire if "client_hello" in w]
     row["client_hello"] = sorted({w["client_hello"] for w in wire})
     row["pieces"] = sorted({w["pieces"] for w in wire})
     row["offered"] = sorted({",".join(w["groups"]) for w in wire})
@@ -177,7 +179,10 @@ def main():
         realm_id = json.loads(admin("GET", "/trial")[2])["id"]
         for name in servers:
             for mode in ("ldaps", "ldap"):
-                measure(name, mode, realm_id)
+                try:
+                    measure(name, mode, realm_id)
+                except Exception as x:  # the next rows still count, table.py reports this one as missing
+                    print(f"{name}, {mode}: {type(x).__name__} {x}"[:300], flush=True)
     finally:
         if p.poll() is None:
             os.killpg(p.pid, signal.SIGTERM)
