@@ -1,0 +1,7 @@
+/source/
+/apks/
+/keys/
+/files/
+/out/
+*.log
+__pycache__/

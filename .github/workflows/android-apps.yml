@@ -1,0 +1,88 @@
+# Can two Android apps talk to a server that takes only X25519MLKEM768, and what does one line change?
+#
+# build: jellyfin-android and floccus from their public source at one commit, each as it is and with the line of patches/.
+# try: one job for each Android version: an emulator, both apps, a Jellyfin server and a WebDAV folder behind nginx with OpenSSL 3.5.
+# The built apps go from job to job in the cache and are not offered for download. The result stands on the summary page.
+name: android-apps
+
+on:
+  push:
+    branches: [android-apps]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apps
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # nginx 1.31.11 with OpenSSL 3.5.10
+  NGINX: nginx@sha256:fce2b71d84902b403d4049ba71a7d04131a6f22e9d3229bca6bbd9e9bb367b3e
+  # Jellyfin 12.4
+  JELLYFIN: jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+
+jobs:
+  build:
+    name: build ${{ matrix.app }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [jellyfin, floccus]
+    env:
+      APP: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: bash tools/build.sh "$APP"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apks/${{ matrix.app }}
+          key: apks-${{ matrix.app }}-${{ github.run_id }}
+
+  try:
+    name: Android ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: "37.0", image: "system-images;android-37.0;google_apis;x86_64"}
+    env:
+      NAME: ${{ matrix.name }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apks/jellyfin
+          key: apks-jellyfin-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apks/floccus
+          key: apks-floccus-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - run: bash tools/run.sh "$NAME" "$IMAGE"
+      - run: cat "out/$NAME/result.md" >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-${{ matrix.name }}
+          path: out
+          retention-days: 30
