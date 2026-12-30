@@ -1,0 +1,158 @@
+# Which SSH servers does Nexterm reach with the libssh2 of its image, and with
+# the development version of libssh2 that has the ML-KEM key exchanges?
+#
+# Servers that allow one key exchange each, servers with their defaults, one
+# that has only SHA-1 methods and one that has only an ML-DSA host key. Nexterm
+# is driven over its web API: password, key, jump host, one file over SFTP, and
+# 1,000 connections for each post-quantum key exchange.
+#
+# "image" adds one file to the released image, on x86-64 and on arm64.
+# "source" builds the engine, the server and the whole image from the source,
+# with a switch that is off by default.
+name: nexterm
+
+on:
+  push:
+    branches: [nexterm]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexterm
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASED: nexterm/aio:1.2.3-BETA
+  SOURCE: 16830db5dc3c51b7bc4f690ddc8f5485d5243f02
+
+jobs:
+  image:
+    name: image-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The images
+        run: |
+          mkdir -p out
+          docker pull -q "$RELEASED"
+          docker build -t nexterm:newer .
+          # the same without the three switches for old servers
+          grep -v DCMAKE_C_FLAGS Dockerfile > out/plain.Dockerfile
+          docker build -q -t nexterm:plain -f out/plain.Dockerfile .
+          docker image inspect --format '{{.RepoDigests}} {{.Architecture}}' "$RELEASED"
+
+      - name: The SSH servers
+        run: bash servers/start.sh
+
+      - name: Three Nexterms
+        run: |
+          port=7001
+          for v in released newer plain; do
+            image=nexterm:$v; [ "$v" = released ] && image=$RELEASED
+            ENCRYPTION_KEY=$(openssl rand -hex 32) docker run -d --network nx --name "nx-$v" -e ENCRYPTION_KEY -p "127.0.0.1:$port:6989" "$image" > /dev/null
+            port=$((port + 1))
+            printf '%s: ' "$v"
+            docker run --rm --entrypoint sh "$image" -c 'strings /usr/lib/libssh2.so.1 2>/dev/null | grep -m1 -o "libssh2_.*" || grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; cat /etc/alpine-release; openssl version'
+          done
+
+      - name: The trial
+        run: |
+          python3 try.py run http://127.0.0.1:7001 'released 1.2.3-BETA' cases.json t out/1-released.json
+          python3 try.py run http://127.0.0.1:7002 'with the newer libssh2' cases.json t out/2-newer.json 1000
+          python3 try.py run http://127.0.0.1:7003 'the same without the three switches' cases.json t out/3-plain.json
+
+      - name: What the servers and the engines say
+        if: always()
+        run: |
+          bash servers/agreed.sh | tee out/agreed.txt
+          for v in released newer plain; do
+            echo "== engine, $v"
+            docker exec "nx-$v" sh -c 'grep -hiE "handshake|authent|crash" /app/data/logs/engine.log | sed -E "s/^.*(SSH )/\1/" | sort | uniq -c | head -20' || true
+          done | tee out/engines.txt
+
+      - name: The table
+        if: always()
+        run: |
+          { echo "### Nexterm, released image, ${{ matrix.arch }}"; echo; python3 try.py table out/[123]-*.json; echo; echo '```'; cat out/agreed.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: image-${{ matrix.arch }}
+          path: out
+          retention-days: 30
+
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: gnmyt/Nexterm
+          ref: ${{ env.SOURCE }}
+          path: nexterm
+
+      - name: Build from source, with the switch
+        run: |
+          mkdir -p out
+          git -C nexterm apply --stat --apply ../source.patch
+          cd nexterm
+          docker build -q -f Dockerfile.server -t server:src . > ../out/server.log 2>&1 & server=$!
+          docker build --progress=plain -f Dockerfile.engine --build-arg LIBSSH2_DEV=1 -t engine:switch . > ../out/engine.log 2>&1 || { tail -40 ../out/engine.log; exit 1; }
+          wait $server || { tail -40 ../out/server.log; exit 1; }
+          docker build --progress=plain --build-arg SERVER_IMAGE=server:src --build-arg ENGINE_IMAGE=engine:switch -t aio:switch . > ../out/aio.log 2>&1 || { tail -40 ../out/aio.log; exit 1; }
+
+      - name: The same without the switch
+        run: |
+          cd nexterm
+          docker build --progress=plain -f Dockerfile.engine -t engine:default . > ../out/engine-default.log 2>&1 || { tail -40 ../out/engine-default.log; exit 1; }
+          docker build -q --build-arg SERVER_IMAGE=server:src --build-arg ENGINE_IMAGE=engine:default -t aio:default .
+          for image in engine:switch aio:switch engine:default aio:default; do
+            printf '%s: ' "$image"
+            docker run --rm --entrypoint sh "$image" -c 'grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; ls -l /usr/lib/libssh2.so*'
+          done
+
+      - name: The SSH servers
+        run: bash servers/start.sh
+
+      - name: The trial
+        run: |
+          port=7001
+          for v in default switch; do
+            ENCRYPTION_KEY=$(openssl rand -hex 32) docker run -d --network nx --name "nx-$v" -e ENCRYPTION_KEY -p "127.0.0.1:$port:6989" "aio:$v" > /dev/null
+            port=$((port + 1))
+          done
+          python3 try.py run http://127.0.0.1:7001 'from source, switch off' cases.json t out/1-default.json
+          python3 try.py run http://127.0.0.1:7002 'from source, switch on' cases.json t out/2-switch.json 100
+
+      - name: The table
+        if: always()
+        run: |
+          bash servers/agreed.sh > out/agreed.txt
+          { echo "### Nexterm from source, ${SOURCE:0:12}"; echo; python3 try.py table out/[12]-*.json; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: source
+          path: out
+          retention-days: 30

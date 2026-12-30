@@ -1,0 +1,98 @@
+diff --git a/Dockerfile b/Dockerfile
+index 939ff63..d808419 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -19,7 +19,7 @@ COPY --from=engine /usr/lib/gbm/ /usr/lib/gbm/
+ COPY --from=engine /usr/lib/libEGL.so* /usr/lib/libGL.so* /usr/lib/libGLESv2.so* \
+      /usr/lib/libgbm.so* /usr/lib/libgallium-*.so /usr/lib/
+ 
+-COPY --from=engine /usr/lib/libvncclient.so.1 /usr/lib/
++COPY --from=engine /usr/lib/libvncclient.so.1 /usr/lib/libssh2.so.1* /usr/lib/
+ 
+ COPY --from=engine /usr/local/bin/nexterm-engine /usr/local/bin/nexterm-engine
+ 
+diff --git a/Dockerfile.engine b/Dockerfile.engine
+index 98120ac..0d9736f 100644
+--- a/Dockerfile.engine
++++ b/Dockerfile.engine
+@@ -7,6 +7,9 @@ RUN sh scripts/build-engine-release.sh deps-engine
+ 
+ RUN sh scripts/build-engine-release.sh deps-webview
+ 
++ARG LIBSSH2_DEV
++RUN if [ -n "$LIBSSH2_DEV" ]; then sh scripts/build-engine-release.sh libssh2; fi
++
+ ARG VERSION
+ 
+ COPY schema/ ./schema/
+@@ -79,6 +82,8 @@ COPY --from=mesa-builder /usr/local/lib/ /usr/lib/
+ 
+ COPY --from=libvnc-builder /src/engine/third_party/libvncserver/build/dist/lib/libvncclient.so.1 /usr/lib/
+ 
++COPY --from=engine-builder /usr/lib/libssh2.so.1* /usr/lib/
++
+ COPY --from=engine-builder /src/engine/build/nexterm-engine /usr/local/bin/nexterm-engine
+ COPY --from=engine-builder /src/engine/build/nexterm-webview /usr/local/bin/nexterm-webview
+ COPY --from=engine-builder /src/engine/build/nexterm-moonlight /usr/local/bin/nexterm-moonlight
+diff --git a/scripts/build-engine-release.sh b/scripts/build-engine-release.sh
+index 18878f7..e659192 100644
+--- a/scripts/build-engine-release.sh
++++ b/scripts/build-engine-release.sh
+@@ -7,6 +7,8 @@ LIBVNC_SRC="$REPO_ROOT/engine/third_party/libvncserver/build"
+ LIBVNC_DIST="$LIBVNC_SRC/dist"
+ LIBVNC_VERSION="${LIBVNC_VERSION:-0.9.15}"
+ LIBVNC_SHA256="${LIBVNC_SHA256:-62352c7795e231dfce044beb96156065a05a05c974e5de9e023d688d8ff675d7}"
++LIBSSH2_SRC="$REPO_ROOT/engine/third_party/libssh2/build"
++LIBSSH2_COMMIT="${LIBSSH2_COMMIT:-2f9e833ec463c6d12ca48916b6aada9fb121e140}"
+ OUT_DIR="${OUT_DIR:-$REPO_ROOT/dist}"
+ ARCH="${ARCH:-$(uname -m)}"
+ 
+@@ -128,6 +130,31 @@ install_patched_libvnc() {
+     cp -L "$LIBVNC_DIST/lib/libvncclient.so.1" "$dest/libvncclient.so.1"
+ }
+ 
++# The development version of libssh2, in place of the one from the distribution.
++# ML-KEM key exchange needs OpenSSL 3.5. Methods with SHA-1 are off by default there, old servers need them.
++build_libssh2() {
++    rm -rf "$LIBSSH2_SRC"
++    mkdir -p "$LIBSSH2_SRC"
++    cd "$LIBSSH2_SRC"
++
++    git init -q src
++    git -C src fetch -q --depth 1 https://github.com/libssh2/libssh2.git "$LIBSSH2_COMMIT"
++    git -C src checkout -q FETCH_HEAD
++
++    cmake -S src -B build \
++        -DCMAKE_BUILD_TYPE=Release \
++        -DCMAKE_INSTALL_PREFIX=/usr \
++        -DCMAKE_INSTALL_LIBDIR=lib \
++        -DCMAKE_C_FLAGS="-DLIBSSH2_RSA_SHA1_ENABLE -DLIBSSH2_KEX_SHA1_ENABLE -DLIBSSH2_HMAC_SHA1_ENABLE" \
++        -DCRYPTO_BACKEND=OpenSSL \
++        -DENABLE_ZLIB_COMPRESSION=ON \
++        -DBUILD_EXAMPLES=OFF \
++        -DBUILD_TESTING=OFF \
++        -DBUILD_STATIC_LIBS=OFF
++    cmake --build build -j"$(nproc)"
++    cmake --install build --strip
++}
++
+ build_engine() {
+     cd "$ENGINE_SRC"
+     mkdir -p build
+@@ -302,6 +329,7 @@ case "${1:-}" in
+     deps-webview) deps_webview ;;
+     deps-libvnc) deps_libvnc ;;
+     libvnc)      build_libvnc ;;
++    libssh2)     build_libssh2 ;;
+     deps-all)    deps_all ;;
+     engine)      build_engine ;;
+     package)     package ;;
+@@ -310,7 +338,7 @@ case "${1:-}" in
+     all)         deps_all; build_libvnc; build_engine; package ;;
+     all-with-pkg) deps_all; build_libvnc; build_engine; package; install_nfpm; pkg ;;
+     *)
+-        echo "usage: $0 {deps-engine|deps-webview|deps-libvnc|deps-all|libvnc|engine|package|pkg|install-nfpm|all|all-with-pkg}" >&2
++        echo "usage: $0 {deps-engine|deps-webview|deps-libvnc|deps-all|libvnc|libssh2|engine|package|pkg|install-nfpm|all|all-with-pkg}" >&2
+         exit 1
+         ;;
+ esac
