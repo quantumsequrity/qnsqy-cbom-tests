@@ -1,0 +1,103 @@
+# Which TLS groups do the LDAP federation of Keycloak and seven directory
+# servers agree on, with three versions of Java, over LDAPS and StartTLS?
+# Each row is a login on the login page, not only a connection.
+# README.md says which file does what.
+name: ldap-groups
+
+on:
+  push:
+    branches: [ldap-groups]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ldap-groups
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  login:
+    name: login through seven directory servers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the servers
+        run: |
+          mkdir -p work
+          declare -A job
+          for i in debian ds389 samba ubuntu2004 centos7; do
+            docker build -q -t "localhost/ldap-try:$i" -f "servers/$i.Containerfile" servers > "work/build-$i.txt" 2>&1 &
+            job[$i]=$!
+          done
+          for i in "${!job[@]}"; do wait "${job[$i]}" || { echo "$i did not build"; tail -5 "work/build-$i.txt"; exit 1; }; done
+          v() { docker run --rm "localhost/ldap-try:$1" "${@:2}" | tr '\n\t' '  '; echo; }
+          {
+            v debian dpkg-query -W slapd libssl3t64
+            v ds389 rpm -q 389-ds-base nss
+            v samba rpm -q samba-dc gnutls
+            v ubuntu2004 dpkg-query -W slapd libgnutls30
+            v centos7 rpm -q openldap-servers openssl-libs
+          } | tee work/versions.txt
+
+      - name: Three versions of Java, and Keycloak
+        run: |
+          get() { # folder, address, file with the checksum, program that checks
+            curl -fsSL --retry 3 -o work/package.tgz "$2"
+            echo "$(curl -fsSL --retry 3 "$2$3" | cut -d' ' -f1)  work/package.tgz" | "$4" -c -
+            mkdir -p "$1"
+            tar -xzf work/package.tgz -C "$1" --strip-components 1
+          }
+          t=https://github.com/adoptium
+          get work/java21 "$t/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz" .sha256.txt sha256sum
+          get work/java21ea "$t/temurin21-binaries/releases/download/jdk-21.0.14%2B6-ea-beta/OpenJDK21U-jdk_x64_linux_hotspot_21.0.14_6.tar.gz" .sha256.txt sha256sum
+          get work/java25 "$t/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz" .sha256.txt sha256sum
+          get work/keycloak https://github.com/keycloak/keycloak/releases/download/nightly/keycloak-999.0.0-SNAPSHOT.tar.gz .sha1 sha1sum
+          rm work/package.tgz
+          for j in java21 java21ea java25; do "work/$j/bin/java" -version 2>&1 | sed -n 2p; done | tee -a work/versions.txt
+          echo "Keycloak nightly, commit $(git ls-remote https://github.com/keycloak/keycloak refs/tags/nightly | cut -c1-12)" | tee -a work/versions.txt
+
+      - name: Certificates, passwords and names for this run
+        run: |
+          mapfile -t names < <(python3 -I -c 'import json; print(*json.load(open("servers.json")), sep="\n")')
+          sh certs.sh work/certs "${names[@]}"
+          a=$(openssl rand -hex 12); u=$(openssl rand -hex 12)
+          echo "::add-mask::$a"; echo "::add-mask::$u"
+          printf 'ADMIN_PW=%s\nUSER_PW=%s\n' "$a" "$u" > work/env
+          chmod 600 work/env
+          echo "127.0.0.1 ${names[*]}" | sudo tee -a /etc/hosts > /dev/null
+
+      - name: Start the servers
+        run: |
+          bash servers.sh work
+          nohup python3 -I watch.py servers.json work/watch.jsonl > work/watch.log 2>&1 &
+          for i in $(seq 50); do grep -q watching work/watch.log && break; sleep 0.2; done
+          cat work/watch.log
+
+      - name: Seven runs
+        env:
+          JAVA21: ${{ github.workspace }}/work/java21
+          JAVA21EA: ${{ github.workspace }}/work/java21ea
+          JAVA25: ${{ github.workspace }}/work/java25
+        run: bash runs.sh work work/keycloak
+
+      - name: Table
+        if: always()
+        run: |
+          {
+            python3 -I table.py work || touch work/red
+            printf '\n## Versions\n\n'
+            sed 's/^/- /' work/versions.txt
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ ! -e work/red ]
+
+      - name: What Keycloak said, when something is missing
+        if: failure()
+        run: grep -hE 'ERROR|Caused by|started in' work/keycloak-*.log | cut -c1-260 | sort | uniq -c | sort -rn | head -40

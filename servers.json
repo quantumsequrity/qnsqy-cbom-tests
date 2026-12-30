@@ -1,0 +1,9 @@
+{
+  "openldap-debian13":      {"ldap": [2001, 3001], "ldaps": [2002, 3002]},
+  "ds389":                  {"ldap": [2003, 3003], "ldaps": [2004, 3004]},
+  "samba-ad":               {"ldap": [2005, 3005], "ldaps": [2006, 3006]},
+  "samba-ad-system-policy": {"ldap": [2007, 3007], "ldaps": [2008, 3008]},
+  "openldap-ubuntu2004":    {"ldap": [2009, 3009], "ldaps": [2010, 3010]},
+  "openldap-centos7-ecdhe": {"ldap": [2011, 3011], "ldaps": [2012, 3012]},
+  "openldap-centos7-dhe":   {"ldap": [2013, 3013], "ldaps": [2014, 3014]}
+}
