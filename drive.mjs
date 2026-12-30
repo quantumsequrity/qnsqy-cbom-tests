@@ -134,34 +134,57 @@ function readLog(server, since) {
   return { kex, hostKeys, offer: offer?.slice(1), warning: log.match(/WARNING: .*post-quantum.*/)?.[0] ?? null };
 }
 
+// One step of a case. A step that fails is written down, and the next one runs all the same.
+async function step(row, name, work) {
+  try {
+    row[name] = await work();
+  } catch (error) {
+    (row.errors ??= []).push(`${name}: ${clean(error)}`);
+  }
+}
+const run = async (text) => {
+  const said = await call('exec', `echo ${text}`);
+  return said.code === 0 && said.result.trim() === text ? 'works' : JSON.stringify(said);
+};
+
+// The key of the user comes into the cache of the app over SFTP. This is also the first connection after the start.
+const ready = { api, build, part: 'preparation' };
+for (let i = 1; i <= 3 && !ready.tries; i++) {
+  try {
+    await trusting(call('connectUsingProfile', await save(2302, 'password')), ready);
+    await call('getFile', '/home/tester/key', `${cache}/key`);
+    ready.tries = i;
+  } catch (error) {
+    (ready.errors ??= []).push(clean(error));
+  }
+  await call('close').catch(() => {});
+}
+write(ready);
+
 for (const { server, port, text, logins } of cases) {
   for (const how of logins) {
-    const row = { api, build, server: text, login: how };
+    const row = { api, build, part: 'case', server: text, login: how };
     const since = new Date().toISOString();
-    // The step that runs, so that an error tells where it happened.
-    let step = 'save the login';
+    let profile;
     try {
-      const profile = await save(port, how);
-      step = 'connect';
+      profile = await save(port, how);
       const started = Date.now();
       await trusting(call('connectUsingProfile', profile), row);
       row.connected = true;
       row.seconds = (Date.now() - started) / 1000;
-      step = 'command';
-      const said = await call('exec', 'echo hello');
-      row.command = said.code === 0 && said.result.trim() === 'hello' ? 'works' : JSON.stringify(said);
-      step = 'file';
-      const name = `${build}-${how}.txt`;
-      await call('getFile', '/home/tester/numbers.txt', `${cache}/${name}`);
-      await call('putFile', `/home/tester/${name}`, `${cache}/${name}`);
-      const same = await call('exec', `cmp /home/tester/numbers.txt /home/tester/${name} && wc -c < /home/tester/${name}`);
-      row.file = same.code === 0 ? `${same.result.trim()} bytes down and up, the same` : JSON.stringify(same);
-      if (server === 'defaults' && how === 'password') await call('getFile', '/home/tester/key', `${cache}/key`);
-      step = 'terminal';
-      row.terminal = await shell(profile);
     } catch (error) {
-      row.step = step;
-      row.error = clean(error);
+      row.errors = [`${profile ? 'connect' : 'save the login'}: ${clean(error)}`];
+    }
+    if (row.connected) {
+      await step(row, 'file', async () => {
+        const name = `${build}-${how}.txt`;
+        await call('getFile', '/home/tester/numbers.txt', `${cache}/${name}`);
+        await call('putFile', `/home/tester/${name}`, `${cache}/${name}`);
+        const { status, stdout } = spawnSync('docker', ['exec', server, 'sh', '-c', `cmp /home/tester/numbers.txt /home/tester/${name} && wc -c < /home/tester/${name}`], { encoding: 'utf8' });
+        return status === 0 ? `${stdout.trim()} bytes down and up, the same` : 'not the same';
+      });
+      await step(row, 'terminal', () => shell(profile));
+      await step(row, 'command', () => run('hello'));
     }
     await call('close').catch(() => {});
     await sleep(500);
@@ -172,27 +195,51 @@ for (const { server, port, text, logins } of cases) {
 
 if (Number(many)) {
   const { server, port, text } = cases[1];
-  const row = { api, build, server: text, login: 'key', rounds: Number(many), good: 0 };
-  const since = new Date().toISOString();
-  const started = Date.now();
-  try {
-    const profile = await save(port, 'key');
-    for (let i = 0; i < row.rounds; i++) {
-      try {
-        await call('connectUsingProfile', profile);
-        const said = await call('exec', `echo ${i}`);
-        if (said.result.trim() === String(i)) row.good++;
-        await call('close');
-      } catch (error) {
-        row.error = clean(error);
-      }
+  const profile = await save(port, 'key');
+
+  // What the file browser does: connect, list a folder, close.
+  const browse = { api, build, part: 'connections', server: text, planned: Number(many), good: 0 };
+  let since = new Date().toISOString();
+  let started = Date.now();
+  for (let i = 0; i < browse.planned; i++) {
+    try {
+      await call('connectUsingProfile', profile);
+      if ((await call('lsDir', '/home/tester')).some((file) => file.name === 'numbers.txt')) browse.good++;
+    } catch (error) {
+      (browse.errors ??= []).push(clean(error));
     }
-  } catch (error) {
-    row.error = clean(error);
+    await call('close').catch(() => {});
   }
-  row.seconds = (Date.now() - started) / 1000;
-  row.kex = readLog(server, since).kex;
-  write(row);
+  browse.seconds = (Date.now() - started) / 1000;
+  browse.kex = readLog(server, since).kex;
+  write(browse);
+
+  // What only plugins use: one command after the other over the same connection.
+  const commands = { api, build, part: 'commands', server: text, planned: Number(many), good: 0, withoutCode: 0, failed: 0 };
+  let connected = false;
+  since = new Date().toISOString();
+  started = Date.now();
+  for (let i = 0; i < commands.planned; i++) {
+    try {
+      if (!connected) await call('connectUsingProfile', profile);
+      connected = true;
+      const said = await run(String(i));
+      if (said === 'works') commands.good++;
+      else {
+        commands.withoutCode++;
+        (commands.errors ??= []).push(said);
+      }
+    } catch (error) {
+      commands.failed++;
+      (commands.errors ??= []).push(clean(error));
+      connected = false;
+      await call('close').catch(() => {});
+    }
+  }
+  commands.seconds = (Date.now() - started) / 1000;
+  const { stdout, stderr } = spawnSync('docker', ['logs', '--since', since, server], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  commands.disconnects = [...new Set([...`${stdout}${stderr}`.matchAll(/(?:Received disconnect|Disconnected) from [^:]*:?\s*(.*)/g)].map((m) => m[1].replace(/\d+/g, 'N').trim()).filter(Boolean))].slice(0, 6);
+  write(commands);
 }
 picture('end');
 process.exit(0);
