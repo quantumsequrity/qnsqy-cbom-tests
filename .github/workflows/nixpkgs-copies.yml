@@ -1,0 +1,157 @@
+# Which packages of nixpkgs carry a copy of a cryptographic library? Runs make.py on public data and keeps the results as files.
+# It only reads: nothing of a package is installed or run, nothing is published.
+name: nixpkgs copies
+on:
+  push:
+    branches: [nixpkgs-copies]
+permissions:
+  contents: read
+concurrency: nixpkgs-copies
+env:
+  WORK: work
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq brotli zstd xz-utils
+      - name: The two databases of nix-index of 29 November 2026
+        run: |
+          mkdir -p work
+          B=https://github.com/nix-community/nix-index-database/releases/download/2026-11-29-110327
+          curl -sSLf --retry 3 -o unstable "$B/index-x86_64-linux"
+          curl -sSLf --retry 3 -o stable "$B/index-x86_64-linux-stable"
+          echo "8bc58b72c05bbfbbf52e9c75325d8d24293faf1b7827b0634c984a1d02fce650  unstable" | sha256sum -c
+          echo "13527a099cf7140e4cab87f0f997e0e61edbb15e3d1e9f058548f24ab01ecf60  stable" | sha256sum -c
+      - run: python3 --version && time python3 make.py names unstable stable
+      - run: time python3 make.py today attrs-extra.txt
+      - run: time python3 make.py rust
+      - run: date -u +%FT%TZ > work/date.txt && cat work/date.txt work/nixos-unstable.git-revision && wc -l work/*.jsonl work/rust.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: list
+          if-no-files-found: error
+          path: |
+            work/names.jsonl
+            work/today.jsonl
+            work/rust.txt
+            work/date.txt
+            work/nixos-unstable.git-revision
+            work/nixos-unstable.attrs.json
+  load:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq zstd xz-utils
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: list
+          path: work
+      - run: npm install --no-audit --no-fund --prefix /tmp/tool qnsqy-cbom@1.2.0
+      - run: |
+          CBOM=$(find /tmp/tool/node_modules -name qnsqy-cbom -type f -size +1M | head -1); export CBOM; "$CBOM" --version
+          df -h . ; time PART=${{ matrix.part }}/8 JOBS=3 python3 make.py load; mv work/content.jsonl work/content-${{ matrix.part }}.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: content-${{ matrix.part }}
+          if-no-files-found: error
+          path: work/content-*.jsonl
+  rust:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq zstd xz-utils
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: list
+          path: work
+      - run: time PART=${{ matrix.part }}/8 JOBS=4 python3 make.py load work/rust.txt; mv work/content.jsonl work/rust-content-${{ matrix.part }}.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-content-${{ matrix.part }}
+          if-no-files-found: error
+          path: work/rust-content-*.jsonl
+  hand:
+    needs: [load]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq zstd xz-utils binutils file
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{list,content-*}"
+          merge-multiple: true
+          path: work
+      - run: python3 hand.py 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hand
+          if-no-files-found: error
+          path: work/hand.txt
+  hand-rust:
+    needs: [rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -yq zstd xz-utils binutils file
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{list,rust-content-*}"
+          merge-multiple: true
+          path: work
+      - run: python3 hand.py 20 598096 'rust-content*.jsonl'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hand-rust
+          if-no-files-found: error
+          path: work/hand.txt
+  # the search of issue 570550 word for word, with the program they use, and the same search with --all
+  locate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -yq nix-bin
+      - run: |
+          mkdir -p db work
+          curl -sSLf --retry 3 -o db/files https://github.com/nix-community/nix-index-database/releases/download/2026-11-29-110327/index-x86_64-linux
+          echo "8bc58b72c05bbfbbf52e9c75325d8d24293faf1b7827b0634c984a1d02fce650  db/files" | sha256sum -c
+          sudo nix --extra-experimental-features "nix-command flakes" build --no-link --print-out-paths nixpkgs#nix-index | tee paths.txt
+          L=$(for p in $(cat paths.txt); do ls "$p/bin/nix-locate" 2>/dev/null; done | head -1); "$L" --version | tee work/locate-version.txt
+          for f in /openssl.so /libssl.so /libcrypto.so; do "$L" --db db -tr -tx --minimal "$f"; done | sort -u > work/locate-as-in-570550.txt
+          for f in /openssl.so /libssl.so /libcrypto.so; do "$L" --db db -tr -tx --minimal --all "$f"; done | sort -u > work/locate-with-all.txt
+          for f in chrome_100_percent.pak libflutter_linux_gtk.so; do "$L" --db db -tr -tx --minimal --whole-name "$f"; done | sort -u > work/locate-engines.txt
+          for f in chrome_100_percent.pak libflutter_linux_gtk.so; do "$L" --db db -tr -tx --minimal --whole-name --all "$f"; done | sort -u > work/locate-engines-with-all.txt
+          wc -l work/*.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: locate
+          if-no-files-found: error
+          path: work/*.txt
