@@ -1,0 +1,143 @@
+{
+  "description": "Test vectors for two proposed ECVRF ciphersuites (RFC 9381) with P-384. The values of suite_string are placeholders. All keys are public test values.",
+  "more_cases_rule": "Case i, from 0 to count - 1: SK = SHA-384(\"ECVRF test key\" || I2OSP(i, 2)) mod q, alpha = the first (i mod 49) octets of SHA-384(\"ECVRF test alpha\" || I2OSP(i, 2)). The value is SHA-384 over PK || pi || beta of all cases, one after the other.",
+  "suites": [
+    {
+      "suite": "ECVRF-P384-SHA384-TAI",
+      "suite_string": "05",
+      "group": "P-384",
+      "hash": "SHA-384",
+      "fLen": 48,
+      "qLen": 48,
+      "ptLen": 49,
+      "cLen": 24,
+      "hLen": 48,
+      "cofactor": 1,
+      "encode_to_curve": "try_and_increment",
+      "vectors": [
+        {
+          "SK_source": "RFC 6979, Appendix A.2.6",
+          "SK": "6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5",
+          "PK": "02ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc13",
+          "alpha": "73616d706c65",
+          "ctr": 3,
+          "H": "026fd71ce9cde016340a1c478bfea5f45bbbbac98e9e4fc663c2074aee833568c38c8cd47b2acc3c3ff2c696c65e43d1c9",
+          "k": "b827569f56a2f5f721a12241bd6bf8dccd432cc2bfcb3a0995a6595a4230e137e8d2f11a6efebb40dfed1aa7a5b4a146",
+          "kB": "03baf71101ac639a404c2add5a22c8d5091e1b5f6238a6e59ab9a5865696928f063be12257f6406c7cc06d07416f8a9327",
+          "kH": "02f601ce1d5c76f07c7e7d72d75dd428ab3d9b271426ad9d5bba593168a346c35578e48e55940593f3a39e4c696cafe9a7",
+          "pi": "023926c9972b4d303a94d447b909f71fd3db7718a005bc0df2737d3fb1c6673cade9ea38192b31b8406136097cec11de206036dc6b2a2b60b43a85d267b90a1b8e0904f10802aa2ca63405539565971d51e6ed867c491dc738f0c9268b938210508481a0b04c2c514f97709338b198d8ab736a7a14d832c250",
+          "beta": "e42c96bff2ab419011c096eae195df8c2c037e14f3afb3a5091fa146b5d85f06c8270749ec82b789a0b9225417f3fca5"
+        },
+        {
+          "SK_source": "RFC 6979, Appendix A.2.6",
+          "SK": "6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5",
+          "PK": "02ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc13",
+          "alpha": "74657374",
+          "ctr": 3,
+          "H": "02de44e8e100b77eeb5d69c8a61cca55dedcc2ab48e0e3114b948783915ec5f3bafe659889e41c92ee5ac6e2d45498103d",
+          "k": "dc007662480d55810d2f433ad3b516c83852738f430c882e7805c31d14679f4b6397c489d82cff9a77691f3664176a0f",
+          "kB": "03568243be381c78f654eb44486bc285effbf4dc5ac1177531021d68e5b7f2984e2c051039f2f23ebb38e3b9a2aaa3208b",
+          "kH": "02e606ed7837073d28c222782428b241c4ae42e2bdc30641100238dbc515b9febf8a6208ae9ae44e36b827673aafe333ad",
+          "pi": "03ca3626ce53186309ac57bb6621a0efa4cfa3f497a4e114faf0bd6e28bf3225f054297cd15cb0989ae2b3dd3a89b9c9945e8b131138d6e065dbd8d963c55bac73efa448f1a3cead9bd3fe5d22369743d96118c61f58e44e12633622b3fb906ea2a2c98a0e27c7730a13e4970b424e8dc0e43c4289d33944be",
+          "beta": "9a18c7dcf5034c401ce8c077c0ffe33676c334981a1b4f1271ce0e1941f55db5157f55a05909aa928d16c54582f40589"
+        },
+        {
+          "SK_source": "NIST, Examples with Intermediate Values, ECDSA, P-384 with SHA-384, value D, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/P384_SHA384.pdf",
+          "SK": "f92c02ed629e4b48c0584b1c6ce3a3e3b4faae4afc6acb0455e73dfc392e6a0ae393a8565e6b9714d1224b57d83f8a08",
+          "PK": "033bf701bc9e9d36b4d5f1455343f09126f2564390f2b487365071243c61e6471fb9d2ab74657b82f9086489d9ef0f5cb5",
+          "alpha": "4578616d706c65207573696e67204543445341206b65792066726f6d20417070656e646978204c2e342e32206f6620414e53492e58392d36322d32303035",
+          "ctr": 1,
+          "H": "0202497b0b5011c8c9181925f211f7faa4d81ec54e22b7c0e6dae120b5a3751e88de9d6af53ab29cc662f5888fff110833",
+          "k": "1796b9872ffdb1732ead0295afc0748005ac136c639a31ddaf716b24103552c67381d75c6025a22a5304c8b18963b6e0",
+          "kB": "027b01d84e6c034290c987bbe197b7e2029fcc0ede3ae10c7990f4fbb82e8ecd1fbf3012e81a935974cc073c3dda9d10a3",
+          "kH": "03ea88f8d7ae184d5c7e90b9f04f112c15c5044e968dd4ec9d35e6427ae3c70f20a2b01de6885bc50ebc9291bbdd299acb",
+          "pi": "0285953eed2529c993c7d177667ef7943401e5df787e8a3be9866e9dfa0eb107b02891a836695b29d67be24ae95c7759537c9ce1016cf1dbb73f5a732d8c363542c84975de15ee105d57a0978b0b1251d151be252684b478f8fcf67ee54715033af919052a880c7ff2c124a31b112c71fbf942c39c0790c152",
+          "beta": "34393b4bc9f1ca89eaee644ffd9b6fed19386b870b05a128be046eb30fe5a3c23efc67eaf5db3100191fdfb204a1dd33"
+        }
+      ],
+      "more_cases": {
+        "count": 256,
+        "sha384": "256d4b16350660d224c48dd39b487e4e1beb3ccf64c894ed8090f3f9541a75a0fd37f00774026f140ff9e3cd9a686769"
+      }
+    },
+    {
+      "suite": "ECVRF-P384-SHA384-SSWU",
+      "suite_string": "06",
+      "group": "P-384",
+      "hash": "SHA-384",
+      "fLen": 48,
+      "qLen": 48,
+      "ptLen": 49,
+      "cLen": 24,
+      "hLen": 48,
+      "cofactor": 1,
+      "encode_to_curve": "P384_XMD:SHA-384_SSWU_NU_",
+      "vectors": [
+        {
+          "SK_source": "RFC 6979, Appendix A.2.6",
+          "SK": "6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5",
+          "PK": "02ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc13",
+          "alpha": "73616d706c65",
+          "uniform_bytes": "74a523882804f40625f77b5772785df13d3e45f8fcc5f4d3b6da57580a0b3b2fe5114d52184e608fb0ffb26e13d5b4da762b83fc9232fb6e2dad139273a8a5fa00183644c2bb149a",
+          "u": "b6da57580a0b3b3059b670dab4f8781dfefc21cb37a06a9b72825768ce44aee8ddf225cba8e2bdf24090876abf81096d",
+          "x1": "7ac98e567c14606d930f9bcf63f67e95f268feec6376e22087e157ce25dd799c6acc0f024e227538f11337e73db90131",
+          "gx1_is_square": false,
+          "Q": {
+            "x": "e891e99412b1c001a18e00117e13dd5abfa8fb005bc3f4e34bfa790243326e482d96a33c9246491e6a8788630a1a4f82",
+            "y": "36c876ec7d66a9df77a39a8371f3a6000cf8cc2aa9f14137e8cd08455c0c15fd005b8f71d40d4c5c10ff127cad2e1f29"
+          },
+          "H": "03e891e99412b1c001a18e00117e13dd5abfa8fb005bc3f4e34bfa790243326e482d96a33c9246491e6a8788630a1a4f82",
+          "k": "e24a7d4bcee623c40ff60d3dbe0655411ac62a7fe32c44c50b03806a5e388bf686fac7940626cd0c4699b9d63a78f1b7",
+          "kB": "03b4c8613ae558729f0d6916fbfa7c0a97cb7fb7b9146131f7cb0fc3a51890ce2f3610b198b90f534178553c07e6795acc",
+          "kH": "02a116315c0ee0719b905340a88814892bbc2f22746d370b19bc6d433a33ce363e135afc078e668ef4be4d0acc4b70e639",
+          "pi": "032c0ed95fca626b95391f7f9064999d1f75a55258b2fbd1a7b059c4629ea6c5309e3c56c825d45d2c0c4c77604191e3634e1ed3c508ca98a6c72f5a79d6108e7c86fcb01986d3b22e858e1867c65600434dc9da4072ae6799175f4b87b5a2b23a4fa117ec0c51f26185ff2971fbcba3845729e867cd8f8665",
+          "beta": "8adadeb1f2bd1717fe0f4760954f97b50557b360201892eaf50ca339840587ac6e9211afe7193bbe78c5b840a5f3d66b"
+        },
+        {
+          "SK_source": "RFC 6979, Appendix A.2.6",
+          "SK": "6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5",
+          "PK": "02ec3a4e415b4e19a4568618029f427fa5da9a8bc4ae92e02e06aae5286b300c64def8f0ea9055866064a254515480bc13",
+          "alpha": "74657374",
+          "uniform_bytes": "4c2ab37830aa31e0c855ae794ad41fade852baed17a7ce10810316d6821dbe6699f69ddb82959580dfd9b2c3e4764df32f3f87efa78a5535d805a6cc229f3c936d8cd41bee51ea75",
+          "u": "810316d6821dbe66e6215153ff6a7ad9d8d9931dab7568a27de6e4220fd9619a6d2f03a78520a1543e37c0f905f9b885",
+          "x1": "66a6a040a3a958cd8e1ac1f6af626a82f08003c081cd512920ade47796bb5460b5d6a56c2d2b0ac4b2a9199c95b4d082",
+          "gx1_is_square": false,
+          "Q": {
+            "x": "0584064aeb6c433d6058c5aafbc1ea7d808861fac6c9b43560851141d68419e273ebf598484f7c26e36e08846abd3f9c",
+            "y": "daa7bb1a98cd2ec5464ccf9680a29e99027ab52b18eb10487cfa5d543a11e48ddba8327a80a7a24504e54c1c45cfa55b"
+          },
+          "H": "030584064aeb6c433d6058c5aafbc1ea7d808861fac6c9b43560851141d68419e273ebf598484f7c26e36e08846abd3f9c",
+          "k": "6bca2a33dc02fc266c00ed815f5cfa42bd55d1ba9cdc6b5a03261648f85d107ff7e729b2b4667b06eebddd0268be1997",
+          "kB": "0390db2a1fb4f85fbd0a12284de88599be605215ba3f995aba5e7e898239a2bab8134a381435df6625e323f5149ca89fc7",
+          "kH": "025fc0abcc7d94ab77862ddf6232b365a1c39b808d09ab70f9d016b2aad9024e4d60d4bff6e70ccdfe93ae49faff699adc",
+          "pi": "034c32aa0f7ed5537168791b7e6ccf6f267103294d6a2feba84f9a5b7d84c25dd9ce64a3fee4b5f30ab71db4a42ea2eb9f75da39d0e5f76507eeace7536c2b4c7202e89c5de0c9bc4df234f9bead187d22b8224e759cfe6b5b7590b282dc79d170dc79864a241a3fe7b88d729e06bc93ce6c00839885a81aa3",
+          "beta": "92c6ec1377bf279a6ce7b23af3931bfe78fc3390a46cc68a87d7464309bd54c41430e68d7e801b6e4797820bc756271d"
+        },
+        {
+          "SK_source": "NIST, Examples with Intermediate Values, ECDSA, P-384 with SHA-384, value D, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/P384_SHA384.pdf",
+          "SK": "f92c02ed629e4b48c0584b1c6ce3a3e3b4faae4afc6acb0455e73dfc392e6a0ae393a8565e6b9714d1224b57d83f8a08",
+          "PK": "033bf701bc9e9d36b4d5f1455343f09126f2564390f2b487365071243c61e6471fb9d2ab74657b82f9086489d9ef0f5cb5",
+          "alpha": "4578616d706c65207573696e67204543445341206b65792066726f6d20417070656e646978204c2e342e32206f6620414e53492e58392d36322d32303035",
+          "uniform_bytes": "47f20f662a6793e2621309c5d42a3e550fa3a350424e9baf7a2fcaade54318da99551742114c5bf3854e888f91482d40fb61d481240ff310539cdc415de08ce892e989938292774f",
+          "u": "7a2fcaade54318dae14726a883a5ff3c11c926377f9365f5fcba31aa3e56bc2c23d44361226727ed603e9134c4e112fe",
+          "x1": "bf68ca544b86679abc2975944ca5d3bd3d3dbee2c5689ed3cd24a5e86586e1c03a2798ee682e2e5576af754b7274a810",
+          "gx1_is_square": true,
+          "Q": {
+            "x": "bf68ca544b86679abc2975944ca5d3bd3d3dbee2c5689ed3cd24a5e86586e1c03a2798ee682e2e5576af754b7274a810",
+            "y": "bdd80d97941bd2728cc25e8c97f86c0e9197bb8a4adfa67e3c3e9c8b4bf7d09a2179aeacbee3b207d7b9b19a73839440"
+          },
+          "H": "02bf68ca544b86679abc2975944ca5d3bd3d3dbee2c5689ed3cd24a5e86586e1c03a2798ee682e2e5576af754b7274a810",
+          "k": "2701dffacefa1dcb3986cc8373358526cf8de5f166793eb1cf0f73033b44999a7bdb33a78d6144d419c3bd3fa87ef190",
+          "kB": "027b2014c8f876513c4ba49429c1c9a79dd606fbd12fba120093ddfb1ca30b671c7dcadcb30395573edb78f58832d4b0ae",
+          "kH": "030a557d2a1cfa234874dab0bdcbbab5be813cc338629a006893cd14226f5b2b67ffff6f6dc444732b438ffe379e830090",
+          "pi": "032ee7671ef22cb641aa6ce20b46a3ebb00c89c413c6053dc3dc9ad09c3f0b9b1c9d04b092243daa33d0d259dbc937308ddd6f5e5586674a7e0abf41dceee84b3f6f6122e1c6b9057f40809873753ae0e9532aef52b11d6e5d9138eb1c9d44e7101bb45c65c31415db6cf67311cb5af5a5bf30b140f652f2bf",
+          "beta": "08f35bb4b5de46ba6275822a5a48c17d60ea93df395c17efd2b7ccdcf982ec1a374eb41c8988bdea7e9bb43c8cec2146"
+        }
+      ],
+      "more_cases": {
+        "count": 256,
+        "sha384": "35efab17294ad14949925c966e9a95d782245592d9eaa29495b98abf0c66305d9f41fe937456c77c34b99abd2a02c960"
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+# Do two programs, written separately from the text of the RFCs, agree about the test vectors for an ECVRF (RFC 9381)
+# with P-384? README.md says which file does what.
+name: vrf-p384
+
+on:
+  push:
+    branches: [vrf-p384]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vrf-p384
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  vectors:
+    name: two programs, the same vectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - name: The RFCs with the published vectors
+        run: |
+          mkdir rfc
+          for n in 6979 9380 9381; do
+            curl -4 -fsS -m 30 --retry 4 --retry-all-errors -o "rfc/rfc$n.txt" "https://www.rfc-editor.org/rfc/rfc$n.txt"
+          done
+          sha256sum -c rfc.sha256
+
+      # Both programs print what was planned and what was done, and fail when one case is wrong or missing.
+      - name: make.py gives back the published values and makes the vectors
+        run: |
+          mkdir made
+          python3 -I make.py rfc made | tee -a "$GITHUB_STEP_SUMMARY"
+          cmp made/ecvrf-p384.json ecvrf-p384.json
+          cmp made/ecvrf-p384.txt ecvrf-p384.txt
+          printf '\nThe two files it made are those of this branch, byte for byte.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: verify.go gives back the published values and checks the vectors
+        if: always()
+        run: |
+          go vet verify.go
+          go run verify.go rfc ecvrf-p384.json | tee -a "$GITHUB_STEP_SUMMARY"
