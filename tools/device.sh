@@ -29,6 +29,12 @@ fi
 df -h / | tail -1
 
 echo no | "$tools/avdmanager" create avd --force --name probe --package "$image" --device pixel_5 > avd.log 2>&1 || { cat avd.log; exit 1; }
+# Some versions of avdmanager write target=android-0 for a name such as android-37.0. The emulator then takes the device for a very old one and
+# leaves out what Android 17 needs to read its own screen: each picture, each preview of an app that closes, ends in a crash of Android.
+version=$(cut -d ';' -f 2 <<< "$image" | grep -o -E '^android-[0-9.]+')
+sed -i "s/^target=android-0\$/target=$version/" "$ANDROID_AVD_HOME/probe.ini"
+grep '^target=' "$ANDROID_AVD_HOME/probe.ini"
+if grep -q -x 'target=android-0' "$ANDROID_AVD_HOME/probe.ini"; then echo 'the emulator would not know its Android version'; exit 1; fi
 # hw.mainKeys: real keys, so that Android draws no bar for them at the bottom of the screen
 config=$ANDROID_AVD_HOME/probe.avd/config.ini
 sed -i -E '/^(hw\.ramSize|hw\.cpu\.ncore|disk\.dataPartition\.size|hw\.keyboard|hw\.mainKeys) *=/d' "$config"
@@ -49,13 +55,16 @@ boot() { # GRAPHICS: true when Android has started and is still the same one 45 
     sleep 5
   done
   echo "started after about $second seconds, graphics: $1"
-  # No bar at the bottom of the screen: Android 17 reads the colors under it, and that can crash with software graphics
+  # No bar at the bottom of the screen: Android 17 reads the colors under it all the time
   timeout 20 adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton || true
   before="$(pid_of system_server) $(pid_of surfaceflinger)"
   timeout 20 adb shell input keyevent HOME || true
   sleep 45
+  timeout 60 adb exec-out screencap -p > screen.png || true
   after="$(pid_of system_server) $(pid_of surfaceflinger)"
   echo "processes of the system: $before, 45 seconds later: $after"
+  if grep -a 'Assertion failed' screen.png; then return 1; fi
+  echo "a picture of the screen is a file of the kind: $(head -c 4 screen.png | tail -c 3)"
   [ "$before" = "$after" ] && [ "${#after}" -gt 3 ]
 }
 

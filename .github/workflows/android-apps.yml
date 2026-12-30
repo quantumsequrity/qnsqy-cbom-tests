@@ -59,7 +59,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {name: "33", image: "system-images;android-33;google_apis;x86_64"}
+          - {name: "36.1", image: "system-images;android-36.1;google_apis;x86_64"}
           - {name: "37.0", image: "system-images;android-37.0;google_apis;x86_64"}
+          - {name: "37.2", image: "system-images;android-37.2;google_apis;x86_64"}
     env:
       NAME: ${{ matrix.name }}
       IMAGE: ${{ matrix.image }}
@@ -86,3 +89,27 @@ jobs:
           name: android-${{ matrix.name }}
           path: out
           retention-days: 30
+
+  table:
+    name: one table
+    needs: try
+    if: ${{ !cancelled() && needs.try.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-*
+          path: all
+          merge-multiple: true
+      - run: |
+          python3 tools/table.py all/*/ > result.md
+          cat result.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result
+          path: result.md
+          retention-days: 90

@@ -4,6 +4,7 @@ import pathlib
 import sys
 
 BUILD = {'source': 'as its source is', 'line': 'with the line'}
+CONNECTS = {True: 'works', False: '**does not connect**', None: 'not measured'}
 SERVERS = {'hybrid only': 'Server with only X25519MLKEM768', 'any': 'Server with OpenSSL 3.5, as it comes', 'classical': 'Server without the hybrid'}
 
 
@@ -41,7 +42,7 @@ def main(folders):
                 mine = {t['server']: t for t in trials if (t['app'], t['build']) == (app, build)}
                 if mine:
                     row([android, facts['conscrypt'].split(':')[-1], app, BUILD[build],
-                         *({True: 'works', False: '**does not connect**', None: 'not measured', 0: '-'}[mine[s]['works'] if s in mine else 0] for s in SERVERS)])
+                         *(CONNECTS[mine[s]['works']] if s in mine else 'not measured' for s in SERVERS)])
     print('\n### Every connection\n')
     row(['Android', 'App', 'Build', 'Server', 'Groups in the ClientHello', 'Answer', 'Program, as the server sees it', 'Connections'])
     print('|' + '---|' * 8)
