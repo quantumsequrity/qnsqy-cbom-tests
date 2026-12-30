@@ -1,12 +1,13 @@
 # Which SSH servers does Nexterm reach with the libssh2 of its image, and with
 # the development version of libssh2 that has the ML-KEM key exchanges?
 #
-# Servers that allow one key exchange each, servers with their defaults, one
-# that has only SHA-1 methods and one that has only an ML-DSA host key. Nexterm
-# is driven over its web API: password, key, jump host, one file over SFTP, and
-# 1,000 connections for each post-quantum key exchange.
+# Servers that allow one key exchange each, servers with their defaults, old
+# servers that allow only SHA-1, 3DES or MD5, and one that has only an ML-DSA
+# host key. Nexterm is driven over its web API: password, key, jump host, the
+# terminal, one file over SFTP, and 1,000 connections for each ML-KEM exchange.
 #
-# "image" adds one file to the released image, on x86-64 and on arm64.
+# "image" adds one file to the released image, on x86-64 and on arm64, and to
+# the image of the separate engine, beside the released server.
 # "source" builds the engine, the server and the whole image from the source,
 # with a switch that is off by default.
 name: nexterm
@@ -28,13 +29,14 @@ defaults:
 
 env:
   RELEASED: nexterm/aio:1.2.3-BETA
+  SERVER: nexterm/server:1.2.3-BETA
   SOURCE: 16830db5dc3c51b7bc4f690ddc8f5485d5243f02
 
 jobs:
   image:
     name: image-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -50,11 +52,18 @@ jobs:
         run: |
           mkdir -p out
           docker pull -q "$RELEASED"
+          docker pull -q "$SERVER"
           docker build -t nexterm:newer .
-          # the same without the three switches for old servers
-          grep -v DCMAKE_C_FLAGS Dockerfile > out/plain.Dockerfile
+          # the same without the five switches for old servers
+          sed '/DCMAKE_C_FLAGS/,/" \\$/d' Dockerfile > out/plain.Dockerfile
           docker build -q -t nexterm:plain -f out/plain.Dockerfile .
-          docker image inspect --format '{{.RepoDigests}} {{.Architecture}}' "$RELEASED"
+          # the same for the image of the separate engine
+          sed 's#^FROM nexterm/aio:#FROM nexterm/engine:#' Dockerfile > out/engine.Dockerfile
+          docker build -q -t nexterm:engine -f out/engine.Dockerfile .
+          diff Dockerfile out/plain.Dockerfile || true
+          diff Dockerfile out/engine.Dockerfile || true
+          docker pull -q nexterm/engine:1.2.3-BETA
+          docker image inspect --format '{{.RepoDigests}} {{.Architecture}}' "$RELEASED" "$SERVER" nexterm/engine:1.2.3-BETA
 
       - name: The SSH servers
         run: bash servers/start.sh
@@ -71,11 +80,20 @@ jobs:
             docker run --rm --entrypoint sh "$image" -c 'grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; cat /etc/alpine-release; openssl version'
           done
 
+      - name: The released server with a separate engine
+        run: |
+          openssl rand -hex 32 > t/key-server
+          ENCRYPTION_KEY=$(cat t/key-server) docker run -d --network nx --name nx-server -e ENCRYPTION_KEY -p 127.0.0.1:7005:6989 "$SERVER" > /dev/null
+          python3 try.py engine http://127.0.0.1:7005 t
+          REGISTRATION_TOKEN=$(cat t/engine-token) docker run -d --network container:nx-server --name nx-engine -e REGISTRATION_TOKEN nexterm:engine > /dev/null
+          docker run --rm --entrypoint sh nexterm:engine -c 'grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; cat /etc/alpine-release; openssl version'
+
       - name: The trial
         run: |
           python3 try.py run http://127.0.0.1:7001 'released 1.2.3-BETA' cases.json t out/1-released.json
           python3 try.py run http://127.0.0.1:7002 'with the newer libssh2' cases.json t out/2-newer.json 1000
-          python3 try.py run http://127.0.0.1:7003 'the same without the three switches' cases.json t out/3-plain.json
+          python3 try.py run http://127.0.0.1:7003 'the same without the five switches' cases.json t out/3-plain.json
+          python3 try.py run http://127.0.0.1:7005 'separate engine with the newer libssh2' cases.json t out/5-engine.json 1000 t/engine-login
 
       - name: The newer libssh2 on the data of the released image
         run: |
@@ -91,11 +109,12 @@ jobs:
             echo "== engine, $v"
             docker exec "nx-$v" sh -c 'grep -hiE "handshake|authent|crash" /app/data/logs/engine.log | sed -E "s/^.*(SSH )/\1/" | sort | uniq -c | head -20' || true
           done | tee out/engines.txt
+          { echo '== engine, separate'; docker logs nx-engine 2>&1 | grep -iE 'handshake|authent|crash' | sed -E 's/^.*(SSH )/\1/' | sort | uniq -c | head -20 || true; } | tee -a out/engines.txt
 
       - name: The table
         if: always()
         run: |
-          { echo "### Nexterm, released image, ${{ matrix.arch }}"; echo; python3 try.py table out/[1234]-*.json; echo; echo '```'; cat out/agreed.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "### Nexterm, released image, ${{ matrix.arch }}"; echo; python3 try.py table out/[12345]-*.json; echo; echo '```'; cat out/agreed.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

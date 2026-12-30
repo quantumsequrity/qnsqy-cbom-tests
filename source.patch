@@ -35,7 +35,7 @@ index 98120ac..0d9736f 100644
  COPY --from=engine-builder /src/engine/build/nexterm-webview /usr/local/bin/nexterm-webview
  COPY --from=engine-builder /src/engine/build/nexterm-moonlight /usr/local/bin/nexterm-moonlight
 diff --git a/scripts/build-engine-release.sh b/scripts/build-engine-release.sh
-index 18878f7..e659192 100644
+index 18878f7..8b0e504 100755
 --- a/scripts/build-engine-release.sh
 +++ b/scripts/build-engine-release.sh
 @@ -7,6 +7,8 @@ LIBVNC_SRC="$REPO_ROOT/engine/third_party/libvncserver/build"
@@ -52,7 +52,7 @@ index 18878f7..e659192 100644
  }
  
 +# The development version of libssh2, in place of the one from the distribution.
-+# ML-KEM key exchange needs OpenSSL 3.5. Methods with SHA-1 are off by default there, old servers need them.
++# ML-KEM key exchange needs OpenSSL 3.5. SHA-1, 3DES and MD5 are off by default there, old servers need them.
 +build_libssh2() {
 +    rm -rf "$LIBSSH2_SRC"
 +    mkdir -p "$LIBSSH2_SRC"
@@ -66,7 +66,7 @@ index 18878f7..e659192 100644
 +        -DCMAKE_BUILD_TYPE=Release \
 +        -DCMAKE_INSTALL_PREFIX=/usr \
 +        -DCMAKE_INSTALL_LIBDIR=lib \
-+        -DCMAKE_C_FLAGS="-DLIBSSH2_RSA_SHA1_ENABLE -DLIBSSH2_KEX_SHA1_ENABLE -DLIBSSH2_HMAC_SHA1_ENABLE" \
++        -DCMAKE_C_FLAGS="-DLIBSSH2_RSA_SHA1_ENABLE -DLIBSSH2_KEX_SHA1_ENABLE -DLIBSSH2_HMAC_SHA1_ENABLE -DLIBSSH2_3DES_ENABLE -DLIBSSH2_MD5_ENABLE" \
 +        -DCRYPTO_BACKEND=OpenSSL \
 +        -DENABLE_ZLIB_COMPRESSION=ON \
 +        -DBUILD_EXAMPLES=OFF \

@@ -1,11 +1,15 @@
 [
- {"name": "x25519", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256` (OpenSSH 10.6)", "repeat": true, "file": "/home/tester/numbers.txt"},
- {"name": "p256", "host": "only-mlkem768nistp256", "text": "`mlkem768nistp256-sha256` (OpenSSH 10.6)", "repeat": true},
+ {"name": "x25519", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256` (OpenSSH 10.6)", "repeat": true, "terminal": true, "file": "/home/tester/numbers.txt"},
+ {"name": "p256", "host": "only-mlkem768nistp256", "text": "`mlkem768nistp256-sha256` (OpenSSH 10.6)", "repeat": true, "terminal": true},
  {"name": "p384", "host": "only-mlkem1024nistp384", "text": "`mlkem1024nistp384-sha384` (AsyncSSH 2.25)", "repeat": true},
  {"name": "key", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256`, login with an Ed25519 key", "login": "key"},
  {"name": "jump", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256`, behind the second server as a jump host", "over": "p256"},
  {"name": "defaults-new", "host": "defaults-10-6", "text": "its defaults (OpenSSH 10.6)"},
- {"name": "defaults-old", "host": "defaults-9-6", "text": "its defaults (OpenSSH 9.6)"},
- {"name": "sha1", "host": "only-sha1", "text": "SHA-1: `diffie-hellman-group14-sha1`, `ssh-rsa`, `hmac-sha1`"},
+ {"name": "defaults-old", "host": "defaults-9-6", "text": "its defaults (OpenSSH 9.6)", "terminal": true},
+ {"name": "rsa", "host": "defaults-9-6", "text": "its defaults (OpenSSH 9.6), login with an RSA key in the old PEM form, with a passphrase", "login": "rsa"},
+ {"name": "sha1", "host": "only-sha1", "text": "SHA-1: `diffie-hellman-group14-sha1`, `ssh-rsa`, `hmac-sha1` (OpenSSH 9.6)", "terminal": true},
+ {"name": "3des", "host": "only-3des", "text": "3DES: the cipher `3des-cbc` (OpenSSH 9.6)", "terminal": true},
+ {"name": "md5", "host": "only-md5", "text": "MD5: `hmac-md5` (OpenSSH 9.6)", "terminal": true},
+ {"name": "sntrup", "host": "only-sntrup761", "text": "`sntrup761x25519-sha512` (OpenSSH 10.6)"},
  {"name": "mldsa", "host": "mldsa-host-key", "text": "its defaults, but only the host key `ssh-mldsa44-ed25519` (OpenSSH 10.6)"}
 ]
