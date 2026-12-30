@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {name: short-30, image: "system-images;android-30;google_apis;x86_64"}

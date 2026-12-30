@@ -3,6 +3,7 @@
 set -euo pipefail
 name=$1 image=$2 cases=$3 target=${4:-36}
 out=out/$name
+export PATH="$ANDROID_HOME/platform-tools:$PATH" # adb
 mkdir -p "$out" app/src/main/res/raw
 
 finish() { # also after a failure: what helps to understand it

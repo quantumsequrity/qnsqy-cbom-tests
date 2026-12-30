@@ -5,6 +5,7 @@ set -euo pipefail
 image=$1
 keys=$2
 export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
+export PATH="$ANDROID_HOME/platform-tools:$PATH" # adb
 mkdir -p "$ANDROID_AVD_HOME"
 tools=$ANDROID_HOME/cmdline-tools/latest/bin
 
@@ -20,16 +21,15 @@ sudo apt-get install -y -qq libpulse0 > /dev/null
 # An older sdkmanager does not know names such as android-37.0, then its newest version is needed
 "$tools/sdkmanager" --list > list.log 2>&1 || true
 if ! grep -qF "$image " list.log; then
-  echo "sdkmanager $("$tools/sdkmanager" --version 2> /dev/null | tail -1) does not list $image, getting the newest one"
+  echo "this sdkmanager does not list $image, getting the newest one"
   yes | "$tools/sdkmanager" "cmdline-tools;latest" > /dev/null 2>&1 || true
   tools=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 1 -name 'latest*' | sort -V | tail -1)/bin
 fi
-echo "sdkmanager $("$tools/sdkmanager" --version 2> /dev/null | tail -1)"
-(yes || true) | "$tools/sdkmanager" emulator "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+(yes 2> /dev/null || true) | "$tools/sdkmanager" emulator platform-tools "$image" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
 df -h / | tail -1
 
 echo no | "$tools/avdmanager" create avd --force --name probe --package "$image" --device pixel_5 > avd.log 2>&1 || { cat avd.log; exit 1; }
-printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=4096M\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/probe.avd/config.ini"
+printf 'hw.ramSize=4096\nhw.cpu.ncore=4\ndisk.dataPartition.size=6144M\nhw.keyboard=yes\n' >> "$ANDROID_AVD_HOME/probe.avd/config.ini"
 LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib" ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless" | grep 'not found' || true
 "$ANDROID_HOME/emulator/emulator" -version > version.log 2>&1 || true
 grep -m 1 'version' version.log || cat version.log
@@ -46,9 +46,11 @@ for ((second = 0; ; second += 5)); do
 done
 echo "started after about $second seconds"
 
-adb root > /dev/null
-sleep 3
-adb wait-for-device
+adb root
+for ((second = 0; second < 60; second++)); do
+  if [ "$(timeout 10 adb shell id -u 2> /dev/null | tr -d '\r')" = 0 ]; then break; fi
+  sleep 1
+done
 store=/data/misc/user/0/cacerts-added
 file=$(openssl x509 -subject_hash_old -noout -in "$keys/user-ca.pem").0
 adb shell mkdir -p "$store"
