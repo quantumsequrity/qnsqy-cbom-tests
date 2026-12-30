@@ -21,6 +21,8 @@ def start(package, activity):
     shell(f'am force-stop {package}')
     shell(f'pm clear {package}')  # takes the permissions away too
     shell(f'pm grant {package} android.permission.POST_NOTIFICATIONS')  # else, from Android 13 on, a question on the screen waits for a tap
+    if package == FLOCCUS:  # else, from Android 14 on, its first notification opens the page "Alarms & reminders", and the sync waits behind it
+        shell(f'appops set {package} SCHEDULE_EXACT_ALARM allow')
     shell('logcat -c')
     said = shell(f'am start -W -n {package}/{activity}')
     if 'Error' in said:
