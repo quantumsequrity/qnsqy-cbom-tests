@@ -1,0 +1,15 @@
+{
+  "maximized": false,
+  "preferences": {
+    "request": {
+      "sslVerification": {{sslVerification}},
+      "customCaCertificate": {
+        "enabled": true,
+        "filePath": "{{caFile}}"
+      },
+      "keepDefaultCaCertificates": {
+        "enabled": true
+      }
+    }
+  }
+}

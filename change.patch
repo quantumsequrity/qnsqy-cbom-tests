@@ -1,0 +1,361 @@
+diff --git a/e2e/tests/request/post-quantum-certificate/certs/localhost.crt b/e2e/tests/request/post-quantum-certificate/certs/localhost.crt
+new file mode 100644
+index 0000000..a2e0fe0
+--- /dev/null
++++ b/e2e/tests/request/post-quantum-certificate/certs/localhost.crt
+@@ -0,0 +1,118 @@
++-----BEGIN CERTIFICATE-----
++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
++AAAAAAAAAAAAAAAAAAAGDBIUGiM=
++-----END CERTIFICATE-----
+diff --git a/e2e/tests/request/post-quantum-certificate/init-user-data/preferences.json b/e2e/tests/request/post-quantum-certificate/init-user-data/preferences.json
+new file mode 100644
+index 0000000..7d2af5b
+--- /dev/null
++++ b/e2e/tests/request/post-quantum-certificate/init-user-data/preferences.json
+@@ -0,0 +1,20 @@
++{
++  "maximized": false,
++  "preferences": {
++    "onboarding": {
++      "hasLaunchedBefore": true,
++      "hasSeenWelcomeModal": true
++    },
++    "request": {
++      "httpVersion": "1.1",
++      "sslVerification": {{sslVerification}},
++      "customCaCertificate": {
++        "enabled": true,
++        "filePath": "{{projectRoot}}/e2e/tests/request/post-quantum-certificate/certs/localhost.crt"
++      },
++      "keepDefaultCaCertificates": {
++        "enabled": true
++      }
++    }
++  }
++}
+diff --git a/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts b/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts
+new file mode 100644
+index 0000000..5e771d0
+--- /dev/null
++++ b/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts
+@@ -0,0 +1,64 @@
++import { createPrivateKey } from 'crypto';
++import fs from 'fs';
++import https from 'https';
++import net from 'net';
++import path from 'path';
++import tls from 'tls';
++import { test, expect } from '../../../playwright';
++import { buildCommonLocators, createCollection, createRequest, sendRequestAndWaitForResponse } from '../../../pages';
++import { waitForReadyPage } from '../../../utils';
++
++const runtimeSupportsMlDsa = (() => {
++  try {
++    tls.createSecureContext({ sigalgs: 'mldsa65' });
++    return true;
++  } catch {
++    return false;
++  }
++})();
++
++test.describe('post-quantum certificate', () => {
++  test.skip(!runtimeSupportsMlDsa, 'requires OpenSSL 3.5+ to host a server with an ML-DSA certificate');
++
++  // A key for this test only: ML-DSA-65 from a seed of 32 zero bytes, as PKCS#8. The certificate was made with it:
++  // openssl req -x509 -key KEY -days 36500 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
++  const createTestKey = () =>
++    createPrivateKey({
++      key: Buffer.concat([Buffer.from('3034020100300b060960864801650304031204228020', 'hex'), Buffer.alloc(32)]),
++      format: 'der',
++      type: 'pkcs8'
++    }).export({ format: 'pem', type: 'pkcs8' });
++  const initUserDataPath = path.join(__dirname, 'init-user-data');
++
++  let server: https.Server;
++  let port: number;
++
++  test.beforeAll(async () => {
++    server = https.createServer(
++      { key: createTestKey(), cert: fs.readFileSync(path.join(__dirname, 'certs', 'localhost.crt')) },
++      (req, res) => res.end('ml-dsa ok')
++    );
++    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
++    port = (server.address() as net.AddressInfo).port;
++  });
++
++  test.afterAll(async () => {
++    server?.closeAllConnections();
++    await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
++  });
++
++  for (const sslVerification of [true, false]) {
++    test(`connects with certificate verification ${sslVerification ? 'on' : 'off'}`, async ({ launchElectronApp, createTmpDir }) => {
++      const app = await launchElectronApp({
++        initUserDataPath,
++        templateVars: { sslVerification: String(sslVerification) }
++      });
++      const page = await waitForReadyPage(app);
++      await createCollection(page, 'ml-dsa', await createTmpDir('ml-dsa'));
++      await createRequest(page, 'ml-dsa-only', 'ml-dsa', { url: `https://127.0.0.1:${port}/` });
++
++      await sendRequestAndWaitForResponse(page, 200);
++      await expect(buildCommonLocators(page).response.body()).toContainText('ml-dsa ok');
++    });
++  }
++});
+diff --git a/packages/bruno-requests/src/utils/agent-cache.ts b/packages/bruno-requests/src/utils/agent-cache.ts
+index b840a79..4947760 100644
+--- a/packages/bruno-requests/src/utils/agent-cache.ts
++++ b/packages/bruno-requests/src/utils/agent-cache.ts
+@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
+ import tls from 'node:tls';
+ import type { Agent as HttpAgent } from 'node:http';
+ import type { Agent as HttpsAgent } from 'node:https';
+-import { withHybridKeyExchangeFallback, clearHybridKeyExchangeEndpoints, registerHybridSecureContext } from './hybrid-key-exchange';
++import { withHybridKeyExchangeFallback, clearHybridKeyExchangeEndpoints, registerHybridSecureContext, mlDsaTlsOptions } from './hybrid-key-exchange';
+ import { markAgentLenient } from '../network/content-length-with-transfer-encoding';
+ import { createTimelineAgentClass, createTimelineHttpAgentClass, type TimelineEntry, type AgentOptions, type HttpAgentOptions, type AgentClass, type HttpAgentClass } from './timeline-agent';
+ 
+@@ -69,7 +69,7 @@ const secureContextCache = new Map<string, tls.SecureContext>();
+ 
+ function createSecureContextWithCAs(ctxOptions: tls.SecureContextOptions, ca: string | Buffer | (string | Buffer)[]): tls.SecureContext {
+   const create = (options: tls.SecureContextOptions) => {
+-    const ctx = tls.createSecureContext(options);
++    const ctx = tls.createSecureContext({ ...mlDsaTlsOptions, ...options });
+     for (const cert of Array.isArray(ca) ? ca : [ca]) {
+       if (cert) {
+         ctx.context.addCACert(cert);
+@@ -141,7 +141,7 @@ function applySecureContext<T extends AgentOptions | HttpAgentOptions>(options:
+     // CA-only case: use cached secure context
+     return { ...rest, secureContext: buildSecureContext(ca!) } as unknown as T;
+   }
+-  return options;
++  return { ...mlDsaTlsOptions, ...options };
+ }
+ 
+ /**
+diff --git a/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts b/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts
+index f872cd5..a598b97 100644
+--- a/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts
++++ b/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts
+@@ -1,6 +1,6 @@
+ import { EventEmitter } from 'node:events';
+ import net from 'node:net';
+-import { TLSSocket } from 'node:tls';
++import tls, { TLSSocket } from 'node:tls';
+ import {
+   HYBRID_ECDH_CURVE,
+   MAX_HYBRID_KEY_EXCHANGE_ENDPOINTS,
+@@ -390,3 +390,53 @@ describe('withHybridKeyExchangeFallback', () => {
+     expect(agent.lastSocket?.destroyed).toBe(true);
+   });
+ });
++
++describe('ML-DSA signature algorithms', () => {
++  const createSecureContext = tls.createSecureContext;
++
++  // Loads agent-cache on a runtime that rejects the TLS options for which `rejects` returns true.
++  const loadOnRuntime = (rejects: (options: tls.SecureContextOptions) => boolean) => {
++    const contextOptions: tls.SecureContextOptions[] = [];
++    jest.spyOn(tls, 'createSecureContext').mockImplementation((options = {}) => {
++      if (rejects(options)) {
++        throw new Error('not supported');
++      }
++      contextOptions.push(options);
++      return { ...createSecureContext(), context: { addCACert: () => {} } };
++    });
++    let agentCache!: typeof import('./agent-cache');
++    jest.isolateModules(() => {
++      agentCache = require('./agent-cache');
++    });
++    contextOptions.length = 0;
++    return { applySecureContext: agentCache.applySecureContext, contextOptions };
++  };
++
++  const rejectsOpenSslCurves = ({ ecdhCurve }: tls.SecureContextOptions) => Boolean(ecdhCurve?.startsWith('DEFAULT'));
++
++  afterEach(() => {
++    jest.restoreAllMocks();
++  });
++
++  it('offers ML-DSA on BoringSSL, with and without a custom CA', () => {
++    const { applySecureContext, contextOptions } = loadOnRuntime(rejectsOpenSslCurves);
++
++    const withoutCa = applySecureContext({ rejectUnauthorized: false });
++    applySecureContext({ ca: 'CA' });
++
++    expect(withoutCa).toEqual({ rejectUnauthorized: false, sigalgs: expect.stringContaining('mldsa44:mldsa65:mldsa87') });
++    expect(contextOptions).toEqual([{ sigalgs: withoutCa.sigalgs }]);
++  });
++
++  it.each([
++    ['BoringSSL without ML-DSA', (options: tls.SecureContextOptions) => rejectsOpenSslCurves(options) || Boolean(options.sigalgs)],
++    ['OpenSSL', () => false]
++  ])('keeps the default list on %s', (_, rejects) => {
++    const { applySecureContext, contextOptions } = loadOnRuntime(rejects);
++
++    expect(applySecureContext({ rejectUnauthorized: false })).toEqual({ rejectUnauthorized: false });
++    applySecureContext({ ca: 'CA' });
++
++    expect(contextOptions).toEqual([{}]);
++  });
++});
+diff --git a/packages/bruno-requests/src/utils/hybrid-key-exchange.ts b/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
+index 1f69b46..0f2bcec 100644
+--- a/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
++++ b/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
+@@ -41,6 +41,31 @@ function configureHybridTlsDefaults(): void {
+   }
+ }
+ 
++// BoringSSL can verify ML-DSA certificates (Electron 43+) but offers them only when asked to. Setting
++// `sigalgs` replaces the whole list, for client certificates too, so this is BoringSSL's default list
++// plus ML-DSA, and the P-521 and Ed25519 client keys that work without it.
++// OpenSSL 3.5+ offers ML-DSA by itself and keeps its defaults.
++const SIGALGS_WITH_ML_DSA = [
++  'ecdsa_secp256r1_sha256', 'rsa_pss_rsae_sha256', 'rsa_pkcs1_sha256',
++  'ecdsa_secp384r1_sha384', 'rsa_pss_rsae_sha384', 'rsa_pkcs1_sha384',
++  'ecdsa_secp521r1_sha512', 'rsa_pss_rsae_sha512', 'rsa_pkcs1_sha512', 'rsa_pkcs1_sha1',
++  'ed25519', 'mldsa44', 'mldsa65', 'mldsa87'
++].join(':');
++
++const probeMlDsaTlsOptions = (): { sigalgs?: string } => {
++  if (hybridTlsCapability !== 'retry') {
++    return {};
++  }
++  try {
++    tls.createSecureContext({ sigalgs: SIGALGS_WITH_ML_DSA });
++    return { sigalgs: SIGALGS_WITH_ML_DSA };
++  } catch {
++    return {};
++  }
++};
++
++const mlDsaTlsOptions = probeMlDsaTlsOptions();
++
+ function setHybridTlsCapabilityForTests(capability: HybridTlsCapability | null): void {
+   hybridTlsCapability = capability ?? probeHybridTlsCapability();
+ }
+@@ -339,6 +364,7 @@ export {
+   ADVERTISE_HYBRID_WITHOUT_SHARE,
+   MAX_HYBRID_KEY_EXCHANGE_ENDPOINTS,
+   configureHybridTlsDefaults,
++  mlDsaTlsOptions,
+   setHybridTlsCapabilityForTests,
+   connectWithKeyExchangeFallback,
+   withHybridKeyExchangeFallback,

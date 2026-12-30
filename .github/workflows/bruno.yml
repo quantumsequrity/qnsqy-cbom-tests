@@ -1,0 +1,173 @@
+name: bruno
+
+# Bruno (an API client) and HTTPS servers with ML-DSA certificates: the released app on Windows,
+# and a build of its main branch with a small change on Windows, macOS and Linux.
+# Reads public sources and releases, publishes nothing.
+
+on:
+  push:
+    branches: [bruno]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  MAIN: 34ccc518b5c0fbc025fd7c20952d870f9e83a047 # main of 30 December 2026
+  RELEASE: 8a7a9148167d7e8214eaaa2a52f493bc8aa79a36 # v4.4.0
+  CERTS: ${{ github.workspace }}/trial/certs
+  CONTROL: ${{ github.workspace }}/bruno/e2e/tests/request/post-quantum-key-exchange/certs
+  CA_FILE: ${{ github.workspace }}/trial/out/all.pem
+  RESULTS: ${{ github.workspace }}/trial/out/results.jsonl
+  PICTURES: ${{ github.workspace }}/trial/out/pictures
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Line ends as in the repositories, long paths
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trial
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: usebruno/bruno
+          ref: ${{ env.MAIN }}
+          path: bruno
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: bruno/.nvmrc
+
+      - name: Folders for the results
+        run: |
+          mkdir -p trial/out/pictures
+          cat trial/certs/ca.pem bruno/e2e/tests/request/post-quantum-key-exchange/certs/localhost.crt > trial/out/all.pem
+          node -p '`Node ${process.version}, OpenSSL ${process.versions.openssl}`' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get --no-install-recommends install -y libglib2.0-0 libnss3 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 \
+            libcups2 libgtk-3-0 libasound2t64 xvfb gsettings-desktop-schemas dbus-x11
+
+      - name: Install packages
+        working-directory: bruno
+        run: npm ci --legacy-peer-deps
+
+      - name: Build libraries
+        working-directory: bruno
+        run: |
+          npm run build:graphql-docs
+          npm run build:bruno-query
+          npm run build:bruno-common
+          npm run sandbox:bundle-libraries --workspace=packages/bruno-js
+          npm run build:bruno-converters
+          npm run build:bruno-requests
+          npm run build:schema-types
+          npm run build:bruno-filestore
+          npm run build:bruno-io
+          npm run build:bruno-sqlite
+          npm run generate:script-api-manifest
+
+      - name: Electron, and its sandbox on Linux
+        working-directory: bruno
+        run: |
+          node node_modules/electron/install.js
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo chown root node_modules/electron/dist/chrome-sandbox
+            sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          fi
+
+      - name: Display size (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: The new test without the change (Linux, has to fail)
+        if: runner.os == 'Linux'
+        working-directory: bruno
+        run: |
+          git apply --include='e2e/*' ../trial/change.patch
+          if xvfb-run -a dbus-run-session -- npx playwright test --project=default --retries=0 --reporter=list \
+            e2e/tests/request/post-quantum-certificate 2>&1 | grep -v '^\[Electron'; then
+            echo "The new test passed without the change."
+            exit 1
+          fi
+          git status --short
+          git checkout -q -- . && rm -r e2e/tests/request/post-quantum-certificate
+
+      - name: The change, its unit tests and a check of the style
+        working-directory: bruno
+        run: |
+          git apply ../trial/change.patch
+          npm run build:bruno-requests
+          npm run test --workspace=packages/bruno-requests 2>&1 | tail -n 12
+          npx eslint packages/bruno-requests/src/utils/agent-cache.ts packages/bruno-requests/src/utils/hybrid-key-exchange.ts \
+            packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts e2e/tests/request/post-quantum-certificate
+
+      - name: End-to-end tests with the change
+        working-directory: bruno
+        env:
+          APP_NAME: main with the change
+        run: |
+          mkdir -p e2e/tests/request/strict-server
+          cp -r ../trial/strict/. ../trial/servers.ts e2e/tests/request/strict-server/
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a dbus-run-session -- "$@"; else "$@"; fi; }
+          run npx playwright test --project=default --retries=0 --workers=2 --timeout=120000 --reporter=list \
+            e2e/tests/request/post-quantum-certificate e2e/tests/request/post-quantum-key-exchange \
+            e2e/tests/request/tls-client-hello e2e/tests/request/strict-server 2>&1 | grep -v '^\[Electron'
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: runner.os == 'Windows' && !cancelled()
+        with:
+          repository: usebruno/bruno
+          ref: ${{ env.RELEASE }}
+          path: bruno/release-tag
+          persist-credentials: false
+
+      - name: The released app 4.4.0 (Windows)
+        if: runner.os == 'Windows' && !cancelled()
+        working-directory: bruno
+        env:
+          BRUNO_APP: ${{ github.workspace }}/released-app/Bruno.exe
+        run: |
+          curl -fsSL -o ../app.zip https://github.com/usebruno/bruno/releases/download/v4.4.0/bruno_4.4.0_x64_win.zip
+          echo "6a81d51c8fe9f3d2bbb63febff95d93871b48b2340d0f73c65f162522a522821 *../app.zip" | sha256sum -c -
+          7z x -y -o../released-app ../app.zip > ../unpack.log
+          ls ../released-app
+          mkdir -p release-tag/tests/strict-server
+          cp ../trial/released/released.spec.ts ../trial/servers.ts release-tag/tests/strict-server/
+          cp ../trial/released/released.config.ts release-tag/
+          npx playwright test --config release-tag/released.config.ts 2>&1 | grep -v '^\[Electron'
+
+      - name: Table
+        if: ${{ !cancelled() }}
+        run: node trial/table.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            trial/out/results.jsonl
+            trial/out/pictures
+          retention-days: 14
