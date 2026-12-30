@@ -290,6 +290,7 @@ class Check:
 
     def equal(self, group, what, got, want):
         if got != want:
+            got, want = (v.hex() if isinstance(v, bytes) else v for v in (got, want))
             sys.exit(f"{group}, {what}: got {got}, expected {want}")
         self.done[next(name for name in PLAN if name.startswith(group))] += 1
 

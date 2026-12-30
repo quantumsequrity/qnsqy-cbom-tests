@@ -53,3 +53,24 @@ jobs:
         run: |
           go vet verify.go
           go run verify.go rfc ecvrf-p384.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A check that cannot fail shows nothing. So one value is changed, then one example is left out, and each program
+      # has to end red and name the reason.
+      - name: A changed value and a missing example make both programs fail
+        run: |
+          cp -r rfc changed
+          sed -i 's/a3ad7b0ef73d8fc6/a3ad7b0ef73d8fc7/' changed/rfc9381.txt
+          jq '.suites[0].vectors[0].beta |= sub("^e"; "f")' ecvrf-p384.json > changed/vectors.json
+          cp -r rfc missing
+          sed -i '/^   Example 12:$/,/^B\.2\./{/^B\.2\./!d}' missing/rfc9381.txt
+          jq 'del(.suites[1].vectors[1])' ecvrf-p384.json > missing/vectors.json
+
+          red() {
+            if "${@:2}" > log.txt 2>&1; then echo "This run had to fail: ${*:2}"; exit 1; fi
+            grep -F -- "$1" log.txt
+          }
+          red 'RFC 9381, B.1, beta: got' python3 -I make.py changed changed
+          red '| 27 | 18 |' python3 -I make.py missing missing
+          red 'beta is e42c' go run verify.go rfc changed/vectors.json
+          red '| 39 | 26 |' go run verify.go rfc missing/vectors.json
+          printf '\nWith one value changed, and with one example left out, both programs failed, as they have to.\n' | tee -a "$GITHUB_STEP_SUMMARY"

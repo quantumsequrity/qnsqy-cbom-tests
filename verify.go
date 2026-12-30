@@ -538,7 +538,7 @@ func checkRefused(t *tally, s, other *suite, vectors []vector) {
 		beta, err := s.verify(pk, alpha, pi)
 		t.check(s.name+": refused", fmt.Sprintf("%s: got %v, expected %v", name, err, want), err == want && beta == nil)
 	}
-	for i, v := range vectors {
+	for _, v := range vectors {
 		gamma, c, sString := v.Pi[:1+n], v.Pi[1+n:1+n+s.cLen], v.Pi[1+n+s.cLen:]
 		changed := func(b []byte, at int) []byte {
 			b = slices.Clone(b)
@@ -551,8 +551,9 @@ func checkRefused(t *tally, s, other *suite, vectors []vector) {
 		try("c with another first octet", v.PK, v.Alpha, slices.Concat(gamma, changed(c, 0), sString), errC)
 		try("s with another last octet", v.PK, v.Alpha, slices.Concat(gamma, c, changed(sString, n-1)), errC)
 
-		k := slices.IndexFunc(vectors, func(o vector) bool { return !bytes.Equal(o.PK, vectors[i].PK) })
-		try("the key of another vector", vectors[k].PK, v.Alpha, v.Pi, errC)
+		if k := slices.IndexFunc(vectors, func(o vector) bool { return !bytes.Equal(o.PK, v.PK) }); k >= 0 {
+			try("the key of another vector", vectors[k].PK, v.Alpha, v.Pi, errC)
+		}
 		try("the proof of the other suite", v.PK, v.Alpha, other.prove(os2ip(v.SK), v.Alpha, nil).pi, errC)
 
 		try("s = q", v.PK, v.Alpha, slices.Concat(gamma, c, i2osp(q, n)), errS)
