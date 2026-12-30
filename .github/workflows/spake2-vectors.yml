@@ -1,0 +1,61 @@
+# Test vectors for SPAKE2, RFC 9382, with P-384, P-521, edwards25519 and edwards448: are they right?
+# README.md says which file does what.
+name: spake2-vectors
+
+on:
+  push:
+    branches: [spake2-vectors]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spake2-vectors
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: the RFCs, Go and OpenSSL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The generator gives the values of three RFCs back, then the same two files
+        run: |
+          mkdir -p work/rfc work/again
+          cd work/rfc
+          for n in 9382 9383 9588; do
+            curl -fsSL --retry 3 -O "https://www.rfc-editor.org/rfc/rfc$n.txt"
+          done
+          sha256sum -c ../../check/rfc.sha256
+          cd ../..
+          python3 -I make.py prove work/rfc | tee work/prove.txt
+          python3 -I make.py make work/again
+          cmp spake2.json work/again/spake2.json
+          cmp spake2.txt work/again/spake2.txt
+
+      - name: Two more programs compute the vectors again
+        run: |
+          python3 -I check/compare.py cases work/in
+          bash check/run.sh work
+
+      - name: Tables
+        if: always()
+        run: |
+          {
+            red=0
+            printf '## make.py on the values that three RFCs print\n\n'
+            sed 's/^/- /' work/prove.txt
+            echo
+            python3 -I check/compare.py table work || red=1
+            printf '\n## Versions\n\n'
+            sed 's/^/- /' work/versions.txt
+            exit "$red"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
