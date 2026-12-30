@@ -25,6 +25,8 @@ KINDS = {
     'tls-more': re.compile(r'(?i:^\s*(?:groups|curves|tls-?groups|ssl_?groups|ecdh-?curve)\s*[=:]\s*["\']?[A-Za-z0-9:_*?/.+-]*(?:x25519|x448|p-?256|p-?384|p-?521|prime256v1|secp|mlkem))|mbedtls_ssl_conf_(?:curves|groups)|wolfSSL_\w*(?:UseSupportedCurve|set1?_groups|UseKeyShare)|'
                            r'GROUP-(?:X25519|SECP|X448|ALL)|SSL_NamedGroup\w*Set|\beccs\b|s2n_\w*(?:ecc_preferences|security_policy|cipher_preferences)|setNamedGroups|TlsCurves|SslCurves|EcdhCurves|setEcdhCurves|'
                            r'set_ecdh_curve|ecdhCurve|enableNamedGroups|\bnamed_groups\b|curve_?list\b|CURVE_?PREFERENCES|crypto-policies|SECLEVEL|set_ciphersuites|SSLPolicy|ssl_policy'),
+    # settings of the Go runtime that change its TLS defaults
+    'go-debug': re.compile(r'//go:debug\s|\bGODEBUG\b|\btls(?:mlkem|secpmlkem|demote256ecc|kyber)\b'),
     'hybrid': re.compile(r'X25519_?ML_?KEM_?768|MLKEM768_?X25519|X25519_?KYBER_?768|SecP256r1_?ML_?KEM_?768|SecP384r1_?ML_?KEM_?1024|mlkem768x25519|mlkem768nistp256|mlkem1024nistp384|sntrup761|0x11[eE][cCbBdD]\b|\b4588\b|tlsmlkem|tlskyber|prefer-post-quantum', re.I),
     'ssh-kex': re.compile(r'KexAlgorithms|KeyExchanges\b|kex_algorithms|KEX_ALGS|curve25519-sha256|ecdh-sha2-nistp|diffie-hellman-group', re.I),
     # who makes a key on a curve
