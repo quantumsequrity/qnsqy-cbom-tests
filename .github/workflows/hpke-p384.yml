@@ -1,0 +1,71 @@
+# Test vectors for HPKE with DHKEM(P-384, HKDF-SHA384), KEM 0x0011: are they right?
+# Five programs compute them again from their seeds and compare every value they can show.
+# README.md says which file does what.
+name: hpke-p384
+
+on:
+  push:
+    branches: [hpke-p384]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hpke-p384
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HPKE: 8668538c220ca19f5513e4cc2b615c589708f3b9 # hpkewg/hpke, main of 29 October 2026
+  HPKE_PQ: 6433c8fce0b8b749dfc86c1095081a88698ccfab # hpkewg/hpke-pq, main of 6 July 2026
+  BORINGSSL: f24cd3cd5e22fcfda0080cfe2da127db5b26e8d3 # google/boringssl, main of 25 December 2026
+
+jobs:
+  check:
+    name: five programs compute the vectors again
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The generator gives the 64 vectors of main back, then the same P-384 files and patch
+        run: |
+          mkdir -p work/again work/main/test-vectors
+          git init -q work/main
+          python3 -m venv work/venv
+          work/venv/bin/pip install -q cryptography==49.0.0
+          make() { work/venv/bin/python -I make.py "$@"; }
+          old=work/main/test-vectors/test-vectors.json
+          curl -fsSL --retry 3 -o "$old" "https://raw.githubusercontent.com/hpkewg/hpke/$HPKE/test-vectors/test-vectors.json"
+          make prove "$old" | tee work/prove.txt
+          make make work/again
+          cmp p384.json work/again/p384.json
+          cmp p384-sha384.json work/again/p384-sha384.json
+          make add "$old" work/again/test-vectors.json
+          git -C work/main apply --verbose ../../p384.patch
+          cmp "$old" work/again/test-vectors.json
+
+      - name: Build the five programs and run them on every case
+        run: |
+          python3 -I check/compare.py cases work/in
+          bash check/run.sh work
+
+      - name: Tables
+        if: always()
+        run: |
+          {
+            red=0
+            printf '%s\n\n' "make.py on test-vectors.json of main: $(cat work/prove.txt)"
+            python3 -I check/compare.py table work || red=1
+            printf '\n## Their own tests, unchanged, with these files\n\n'
+            echo "- TestVectors of crypto/hpke: $(grep -c -e '--- PASS: .*/mode_0000_kem_0011' work/out/own-go.txt) passed, $(grep -c -e '--- SKIP: .*/mode_0001_kem_0011' work/out/own-go.txt) skipped, it has no psk mode"
+            echo "- verify-test-vectors of hpke-pq, p384-sha384.json: $(grep -E 'Passed|Failed' work/out/own-reference.txt | xargs)"
+            printf '\n## Versions\n\n'
+            sed 's/^/- /' work/versions.txt
+            exit "$red"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
