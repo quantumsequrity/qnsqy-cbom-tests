@@ -1,0 +1,7 @@
+keys/
+out/
+*.log
+.gradle/
+build/
+app/src/main/res/raw/
+__pycache__/

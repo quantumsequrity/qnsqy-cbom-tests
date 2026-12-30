@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 asks for it before an app may reach 10.0.2.2, the machine that runs the emulator -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application
+        android:label="TLS probe"
+        android:networkSecurityConfig="@xml/network_security_config" />
+
+    <instrumentation
+        android:name=".Probe"
+        android:targetPackage="tls.probe" />
+
+</manifest>

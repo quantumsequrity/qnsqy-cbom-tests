@@ -1,0 +1,91 @@
+# Which key exchanges does an Android app offer in TLS, and what does it get from the server?
+#
+# One job for each Android version, side by side: an emulator, a small app of our own (app/), and a server with OpenSSL 3.5 on this machine.
+# A relay in front of the server writes down the first messages of every connection (tools/record.py).
+# The result stands on the summary page, everything else is in the files of the run.
+name: android-tls
+
+on:
+  push:
+    branches: [android-tls]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tls
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # nginx 1.31.11 with OpenSSL 3.5.10
+  NGINX: nginx@sha256:fce2b71d84902b403d4049ba71a7d04131a6f22e9d3229bca6bbd9e9bb367b3e
+
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: api-30, image: "system-images;android-30;google_apis;x86_64", cases: small}
+          - {name: api-37.0, image: "system-images;android-37.0;google_apis;x86_64", cases: small}
+    env:
+      NAME: ${{ matrix.name }}
+      IMAGE: ${{ matrix.image }}
+      CASES: ${{ matrix.cases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Two test authorities, three certificates, the server
+        run: |
+          mkdir -p "out/$NAME" app/src/main/res/raw
+          bash tools/keys.sh keys
+          cp keys/file-ca.pem app/src/main/res/raw/file_ca.pem
+          docker run -d --name server --network host -v "$PWD/tools/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$PWD/keys:/keys:ro" -v "$PWD/out/$NAME:/out" "$NGINX" nginx -g 'daemon off;'
+          docker exec server nginx -V 2>&1 | grep -E 'version|OpenSSL'
+
+      - name: The app
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          gradle --version | grep -E 'Gradle|Launcher'
+          gradle --no-daemon --console=plain :app:assembleDebug
+          ls -l app/build/outputs/apk/debug/
+
+      - name: The emulator
+        run: bash tools/device.sh "$IMAGE" keys
+
+      - name: One connection after the other
+        run: |
+          adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+          python3 tools/measure.py "out/$NAME" "$CASES"
+
+      - name: The result on one page
+        if: always()
+        run: |
+          python3 tools/table.py "out/$NAME" > "out/$NAME/result.md"
+          cat "out/$NAME/result.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: What helps to understand a failure
+        if: always()
+        run: |
+          set +e
+          docker logs server > "out/$NAME/server.log" 2>&1
+          cp emulator.log sdk.log avd.log "out/$NAME/" 2> /dev/null
+          timeout 60 adb logcat -d -v time '*:W' > "out/$NAME/logcat.txt" 2>&1
+          tail -c 3000000 "out/$NAME/logcat.txt" > t && mv t "out/$NAME/logcat.txt"
+          exit 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: out
+          retention-days: 30
