@@ -17,6 +17,7 @@ server() {
   docker exec -i "$name" sh -c 'umask 077; mkdir -p /home/tester/.ssh; cat > /home/tester/.ssh/authorized_keys; chown -R tester /home/tester/.ssh' < ../t/key.pub
 }
 server only-mlkem768x25519   sshd:10.6 -o KexAlgorithms=mlkem768x25519-sha256
+docker exec only-mlkem768x25519 sh -c 'seq 1 2000000 > /home/tester/numbers.txt'
 server only-mlkem768nistp256 sshd:10.6 -o KexAlgorithms=mlkem768nistp256-sha256
 server defaults-10-6         sshd:10.6
 server defaults-9-6          sshd:9.6

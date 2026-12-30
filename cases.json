@@ -1,5 +1,5 @@
 [
- {"name": "x25519", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256` (OpenSSH 10.6)", "repeat": true, "file": "/etc/hostname", "file_says": "only-mlkem768x25519\n"},
+ {"name": "x25519", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256` (OpenSSH 10.6)", "repeat": true, "file": "/home/tester/numbers.txt"},
  {"name": "p256", "host": "only-mlkem768nistp256", "text": "`mlkem768nistp256-sha256` (OpenSSH 10.6)", "repeat": true},
  {"name": "p384", "host": "only-mlkem1024nistp384", "text": "`mlkem1024nistp384-sha384` (AsyncSSH 2.25)", "repeat": true},
  {"name": "key", "host": "only-mlkem768x25519", "text": "`mlkem768x25519-sha256`, login with an Ed25519 key", "login": "key"},

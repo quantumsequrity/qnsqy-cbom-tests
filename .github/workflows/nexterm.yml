@@ -64,10 +64,11 @@ jobs:
           port=7001
           for v in released newer plain; do
             image=nexterm:$v; [ "$v" = released ] && image=$RELEASED
-            ENCRYPTION_KEY=$(openssl rand -hex 32) docker run -d --network nx --name "nx-$v" -e ENCRYPTION_KEY -p "127.0.0.1:$port:6989" "$image" > /dev/null
+            openssl rand -hex 32 > "t/key-$v"
+            ENCRYPTION_KEY=$(cat "t/key-$v") docker run -d --network nx --name "nx-$v" -e ENCRYPTION_KEY -v "data-$v:/app/data" -p "127.0.0.1:$port:6989" "$image" > /dev/null
             port=$((port + 1))
             printf '%s: ' "$v"
-            docker run --rm --entrypoint sh "$image" -c 'strings /usr/lib/libssh2.so.1 2>/dev/null | grep -m1 -o "libssh2_.*" || grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; cat /etc/alpine-release; openssl version'
+            docker run --rm --entrypoint sh "$image" -c 'grep -aom1 "SSH-2.0-libssh2_[0-9A-Za-z._]*" /usr/lib/libssh2.so.1; cat /etc/alpine-release; openssl version'
           done
 
       - name: The trial
@@ -76,11 +77,17 @@ jobs:
           python3 try.py run http://127.0.0.1:7002 'with the newer libssh2' cases.json t out/2-newer.json 1000
           python3 try.py run http://127.0.0.1:7003 'the same without the three switches' cases.json t out/3-plain.json
 
+      - name: The newer libssh2 on the data of the released image
+        run: |
+          docker stop nx-released > /dev/null
+          ENCRYPTION_KEY=$(cat t/key-released) docker run -d --network nx --name nx-upgraded -e ENCRYPTION_KEY -v data-released:/app/data -p 127.0.0.1:7004:6989 nexterm:newer > /dev/null
+          python3 try.py again http://127.0.0.1:7004 'newer libssh2 on the data of the released image' cases.json t out/4-upgraded.json out/1-released.json
+
       - name: What the servers and the engines say
         if: always()
         run: |
           bash servers/agreed.sh | tee out/agreed.txt
-          for v in released newer plain; do
+          for v in upgraded newer plain; do
             echo "== engine, $v"
             docker exec "nx-$v" sh -c 'grep -hiE "handshake|authent|crash" /app/data/logs/engine.log | sed -E "s/^.*(SSH )/\1/" | sort | uniq -c | head -20' || true
           done | tee out/engines.txt
@@ -88,7 +95,7 @@ jobs:
       - name: The table
         if: always()
         run: |
-          { echo "### Nexterm, released image, ${{ matrix.arch }}"; echo; python3 try.py table out/[123]-*.json; echo; echo '```'; cat out/agreed.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "### Nexterm, released image, ${{ matrix.arch }}"; echo; python3 try.py table out/[1234]-*.json; echo; echo '```'; cat out/agreed.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
