@@ -7,7 +7,7 @@
   python3 make.py table                 4. writes data.json, data.csv and the tables of the page
 
 INDEX: https://github.com/nix-community/nix-index-database/releases (index-x86_64-linux), about 100 MB.
-Needs Python 3.9 or newer, curl, zstd and brotli. Step 3 also takes the scanner qnsqy-cbom when CBOM=/path/to/qnsqy-cbom is set.
+Needs Python 3.12 or newer, curl, zstd and brotli. Step 3 also takes the scanner qnsqy-cbom when CBOM=/path/to/qnsqy-cbom is set.
 Only reads: nothing of a package is installed or run. All files land in the folder WORK (default ./work)."""
 import collections, csv, glob, hashlib, io, json, mmap, multiprocessing, os, re, shutil, struct, subprocess, sys, tarfile, zipfile, zlib
 
@@ -32,7 +32,7 @@ NAMES = [(a, re.compile(p)) for a, p in [
     ('in: Flutter', r'libflutter_linux_gtk\.so$'), ('in: Electron or Chromium', r'chrome_100_percent\.pak$|libcef\.so$'), ('in: NW.js', r'nw_100_percent\.pak$')]]
 FAST = re.compile(rb'(?i)crypt|ssl|eay|tls|mbed|psa|poly|aws|tcnative|correct|cyass|sodium|nettle|hogweed|nss|softokn|freebl|botan|s2n|oqs|ssh|btls|quic|grpc-netty|flutter_linux|_100_percent|libcef')
 # packages that are the library itself, also as a build of their own inside of another package; and files that only have a library's name
-ITSELF = re.compile(r'^(openssl|libressl|boringssl|aws-lc|mbedtls|gnutls|nettle|libgcrypt|nss|libsodium|botan|crypto\+\+|libtomcrypt|bearssl|s2n-tls|liboqs|libssh2?|libmsquic|libretls|leancrypto|rustls-libssl)(-static)?(-[a-z0-9_]+-unknown-linux-\w+)?-\d')
+ITSELF = re.compile(r'^(openssl|libressl|boringssl|aws-lc|mbedtls|gnutls|nettle|libgcrypt|nss|libsodium|botan|crypto\+\+|libtomcrypt|bearssl|s2n-tls|liboqs|libssh2?|libretls|leancrypto|rustls-libssl)(-static)?(-[a-z0-9_]+-unknown-linux-\w+)?-\d')
 BINDING = re.compile(r'(_plugin|_stubs|-vala|_iostream_openssl|_client|_server)\.(so|a)|\.so\.txt$|/lib/php/extensions/|/lib/ipsec/|/libtcnative-2\.so|/libbotan\.so$|/myr/')
 def family(path):
     n = path.rsplit('/', 1)[-1]
@@ -178,14 +178,14 @@ def rust():
 # ---------------------------------------------------------------- 3. content
 # BODY: names of its own source files or messages, they stand in the compiled code of the library and not in a program that links to it
 V = rb'(\d+\.\d+(?:\.\d+)*[a-z]{0,2}(?:-[a-z0-9]{1,8})?)'
-BODY = {'BoringSSL': [rb'boringssl[~+\w.-]{0,24}/(?:src/)?(?:crypto|ssl|decrepit|gen)/[\w/.]+\.(?:cc|c|h|S|inc)', rb'\(compatible; BoringSSL\)', rb'(?:boring|btls)-sys-[\d.]+/', rb'_goboringcrypto_(?:AES|SHA|EVP|RSA)_\w+'],
+BODY = {'BoringSSL': [rb'boringssl[~+\w.-]{0,24}/(?:src/)?(?:crypto|ssl|decrepit|gen)/[\w/.]+\.(?:cc|c|h|S|inc)', rb'\(compatible; BoringSSL\)', rb'\.\.[/\\]ssl[/\\]ssl_lib\.cc', rb'(?:boring|btls)-sys-[\d.]+/', rb'_goboringcrypto_(?:AES|SHA|EVP|RSA)_\w+'],
     'AWS-LC': [rb'aws-lc/(?:crypto|ssl)/', rb'aws-lc(?:-fips)?-sys-[\d.]+/', rb'compatible; AWS-LC', rb'AWS-LC FIPS'], 'ring': [rb'/ring-0\.\d+\.\d+/(?:src|crypto)/', rb'ring_core_0_\d+_\d+_'],
-    'OpenSSL': [rb'crypto[/\\](?:evp[/\\]evp_enc|err[/\\]err_all|rand[/\\]rand_lib|ex_data|evp[/\\]evp_fetch|bio[/\\]bss_file)\.c', rb'ssl[/\\]ssl_lib\.c', rb'ssl/statem/statem_clnt\.c', rb'\x00(?:s3_clnt|evp_enc)\.c\x00'], 'LibreSSL': [rb'LibreSSL \d+\.\d+\.\d+'],
+    'OpenSSL': [rb'crypto[/\\](?:evp[/\\]evp_enc|err[/\\]err_all|rand[/\\]rand_lib|evp[/\\]evp_fetch|bio[/\\]bss_file)\.c', rb'ssl[/\\]ssl_lib\.c', rb'ssl/statem/statem_clnt\.c', rb'\x00(?:s3_clnt|evp_enc)\.c\x00'], 'LibreSSL': [rb'LibreSSL \d+\.\d+\.\d+'],
     'mbedTLS': [rb'(?i:mbed ?TLS) \d+\.\d+\.\d+', rb'SSL - (?:The connection indicated an EOF|Processing of the ServerHello)', rb'X509 - Unavailable feature, e\.g\. RSA', rb'mbedtls[/\\]library[/\\]\w+\.c'],
     'wolfSSL': [rb'wolfSSL (?:Entering|Leaving|error)', rb'wolfcrypt[/\\]src[/\\]\w+\.c'], 'libsodium': [rb'libsodium[/\\](?:crypto_\w+|sodium)[/\\]'], 'GnuTLS': [rb'gnutls-\d+\.\d+\.\d+/lib/'], 'NSS': [rb'Version: NSS \d+\.\d+', rb'\$Header: NSS \d+'],
     'Libgcrypt': [rb'This is Libgcrypt \d+\.\d+'], 'Botan': [rb'Botan \d+\.\d+\.\d+ \('], 'LibTomCrypt': [rb'LibTomCrypt \d+\.\d+', rb'tomcrypt[/\\]src[/\\]\w+'], 'Crypto++': [rb'N8CryptoPP\d+(?:Rijndael|SHA256|RandomPool)', rb'CryptoPP: '], 's2n-tls': [rb's2n[/\\]tls[/\\]s2n_\w+\.c'],
     'libssh2': [rb'SSH-2\.0-libssh2_\d'], 'libssh': [rb'SSH-2\.0-libssh_\d']}
-WORD = {'BoringSSL': rb'boringssl|BoringSSL|boring-sys|btls-sys|goboringcrypto', 'AWS-LC': rb'aws-lc|AWS-LC', 'ring': rb'ring[-_](?:0|core)', 'OpenSSL': rb'(?:evp_enc|ssl_lib|statem_clnt|s3_clnt|err_all|rand_lib|ex_data|bss_file|evp_fetch)\.c', 'LibreSSL': rb'LibreSSL',
+WORD = {'BoringSSL': rb'boringssl|BoringSSL|boring-sys|btls-sys|goboringcrypto|ssl_lib\.cc', 'AWS-LC': rb'aws-lc|AWS-LC', 'ring': rb'ring[-_](?:0|core)', 'OpenSSL': rb'(?:evp_enc|ssl_lib|statem_clnt|s3_clnt|err_all|rand_lib|bss_file|evp_fetch)\.c', 'LibreSSL': rb'LibreSSL',
     'mbedTLS': rb'mbedtls|bed TLS|bedTLS|SSL - |X509 - ', 'wolfSSL': rb'wolfSSL|wolfcrypt', 'libsodium': rb'libsodium', 'GnuTLS': rb'gnutls-', 'NSS': rb'NSS \d', 'Libgcrypt': rb'Libgcrypt', 'Botan': rb'Botan', 'LibTomCrypt': rb'LibTomCrypt|tomcrypt', 'Crypto++': rb'CryptoPP', 's2n-tls': rb's2n',
     'libssh2': rb'libssh2_', 'libssh': rb'libssh_'}
 VERSION = {'OpenSSL': [rb'OpenSSL ' + V + rb'(?: |-fips ){1,2}(?:\[[^\]]*\] )?\d{1,2} [A-Z][a-z]{2} \d{4}'], 'LibreSSL': [rb'LibreSSL ' + V], 'AWS-LC': [rb'compatible; AWS-LC ' + V, rb'AWS-LC(?: FIPS)?[ -]' + V, rb'aws-lc(?:-fips)?-sys-' + V + rb'/'], 'BoringSSL': [rb'(?:boring|btls)-sys-' + V + rb'/'],
@@ -199,15 +199,16 @@ BODY, WORD, VERSION = ({k: re.compile(b'|'.join(v)) for k, v in BODY.items()}, {
 CRATES = {'ring', 'rustls', 'aws-lc-rs', 'aws-lc-sys', 'aws-lc-fips-sys', 'openssl-src', 'openssl-sys', 'boring-sys', 'btls-sys', 'libsodium-sys', 'libsodium-sys-stable', 'mbedtls-sys-auto', 'wolfssl-sys', 'graviola'}
 # the same crates by the paths of their source files, which stay in a Rust program: a second way, without the note of cargo-auditable
 PATHS = re.compile(rb'/(' + b'|'.join(c.encode() for c in sorted(CRATES, key=len, reverse=True)) + rb')-(\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?)(?:\+[\w.]+)?/(?:src|crypto|aws-lc)/')
+SANDBOX = re.compile(rb'(?<![\w./-])/build/[\w.+-]+/[\w./+-]{3,80}')  # the folder in which Nix builds a package
 RUST = re.compile(rb'(?:rustls|ring|aws-lc-rs|-sys|openssl-src|graviola)-\d')
 def text(b): return re.sub(r'[^\x20-\x7e]+', ' ', b.decode('latin-1')).strip()[-110:]
 def tables(d):
-    """What the tables of an ELF file or an ar archive say: ({library: function that is defined here}, [libraries it links to], [crates that cargo-auditable noted])"""
-    own, need, crates = {}, [], []
+    """What the tables of an ELF file or an ar archive say: ({library: function that is defined here}, [libraries it links to], [crates that cargo-auditable noted], [compilers])"""
+    own, need, crates, made = {}, [], [], []
     try:
         if d[:7] == b'!<arch>' and d[8:10] == b'/ ':
             t = bytes(d[68:68 + int(d[56:66])]); own = {SYMBOL[x]: x.decode() for x in t[4 + 4 * struct.unpack_from('>I', t)[0]:].split(b'\0') if x in SYMBOL}
-        if d[:5] != b'\x7fELF\x02': return own, need, crates
+        if d[:6] != b'\x7fELF\x02\x01': return own, need, crates, made  # only 64 bit, little endian
         o = struct.unpack_from('<Q', d, 40)[0]; size, n, names_at = struct.unpack_from('<HHH', d, 58); S = [struct.unpack_from('<IIQQQQIIQQ', d, o + i * size) for i in range(n)]
         for s in S:
             body, st = lambda: bytes(d[s[4]:s[4] + s[5]]), S[s[6]] if s[6] < n else None
@@ -217,12 +218,13 @@ def tables(d):
             elif s[1] == 6:
                 for tag, v in struct.iter_unpack('<qQ', body()):
                     if tag == 1: need.append(bytes(d[st[4] + v:st[4] + v + 200]).split(b'\0')[0].decode())
+            elif bytes(d[S[names_at][4] + s[0]:S[names_at][4] + s[0] + 9]) == b'.comment\0': made = sorted({text(x)[:80] for x in body().split(b'\0') if x})[:6]
             elif bytes(d[S[names_at][4] + s[0]:S[names_at][4] + s[0] + 8]) == b'.dep-v0\0':
                 crates = [f"{p['name']} {p['version']}" for p in json.loads(zlib.decompress(body()))['packages'] if p['name'] in CRATES and p.get('kind') != 'build']
-    except (struct.error, IndexError, ValueError, KeyError, zlib.error): pass
-    return own, [x for x in need if re.search(r'crypto|ssl|tls|sodium|nettle|hogweed|gcrypt|nss3|botan|ssh', x)], crates
+    except (struct.error, IndexError, ValueError, KeyError, TypeError, OverflowError, MemoryError, zlib.error): pass  # a damaged or unusual table: the texts of the file still count
+    return own, [x for x in need if re.search(r'crypto|ssl|tls|sodium|nettle|hogweed|gcrypt|nss3|botan|ssh', x)], crates, made
 def look(d):
-    """({library: [version, proof]}, links, crates by the note of cargo-auditable, crates by their source paths) for the bytes of one compiled file"""
+    """({library: [version, proof]}, links, crates by the note of cargo-auditable, crates by their source paths, [compilers, a source path of the build]) for the bytes of one compiled file"""
     out = {}
     for lib, w in WORD.items():
         if not w.search(d): continue
@@ -233,7 +235,8 @@ def look(d):
             t = bytes(d[a:b])
             if lib == 'OpenSSL' and re.search(rb'boringssl|aws-lc|fipsmodule|\.cc|libressl', t): continue
             out[lib] = ['', text(t)]; break
-    own, need, crates = tables(d)
+    if 'AWS-LC' in out and 'oring' not in out.get('BoringSSL', ['', 'oring'])[1]: del out['BoringSSL']  # the two share this file name
+    own, need, crates, made = tables(d)
     for lib, f in own.items():
         if lib != 'interface of OpenSSL' or not set(out) & {'OpenSSL', 'BoringSSL', 'AWS-LC', 'LibreSSL'}: out.setdefault(lib, ['', 'defines ' + f])
     for lib in out:
@@ -245,7 +248,8 @@ def look(d):
     if m: out['BoringSSL'][0] = 'in Electron ' + (m[2] or m[3]).decode()
     elif 'BoringSSL' in out and not out['BoringSSL'][0]:
         m = re.search(rb'Chrome/(\d{2,3}\.\d+\.\d{4}\.\d+)', d); out['BoringSSL'][0] = 'in Chromium ' + m[1].decode() if m else ''
-    return out, need, crates, paths
+    m = SANDBOX.search(d) if out else None
+    return out, need, crates, paths, [made, text(m[0]) if m else '']
 CPU = {3: 'i386', 8: 'mips', 20: 'ppc', 21: 'ppc64', 22: 's390x', 40: 'arm', 62: 'x86_64', 183: 'arm64', 243: 'riscv64', 258: 'loongarch64'}
 def system(d):
     """for which system a compiled file is made"""
@@ -269,10 +273,10 @@ def archive(f, name, depth=0):
                 elif first[:4] == b'PK\3\4' and i.filename.endswith(ZIP) and depth < 2: yield from archive(io.BytesIO(z.read(i)), f'{name}!/{i.filename}', depth + 1)
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, zlib.error): pass
 def inspect(root):
-    """[path, size, start of its SHA-256, system, libraries, links, crates noted, crates by path] for each compiled file with a library or with crates of cryptography inside"""
+    """[path, size, start of its SHA-256, system, libraries, links, crates noted, crates by path, [compilers, a source path of the build]] for each compiled file with a library or with crates of cryptography inside"""
     def one(q, d):
-        libs, need, crates, paths = look(d)
-        if libs or crates or paths: yield [q, len(d), hashlib.sha256(d).hexdigest()[:16], system(d), libs, need, crates, paths]
+        libs, need, crates, paths, marks = look(d)
+        if libs or crates or paths: yield [q, len(d), hashlib.sha256(d).hexdigest()[:16], system(d), libs, need, crates, paths, marks]
     for base, _, files in os.walk(root):
         for f in sorted(files):
             p = os.path.join(base, f); q = '/' + os.path.relpath(p, root)
@@ -341,35 +345,44 @@ def load(which=None):
             out.write(json.dumps(r) + '\n'); out.flush(); print(n, 'of', len(want), r['store'][33:], len(r['files']), 'files', r.get('error', ''), flush=True)
 
 # ---------------------------------------------------------------- 4. table
-CHANNEL_NAMES = {'OpenSSL': r'openssl(_\d[\d_]*)?$', 'BoringSSL': r'boringssl$', 'AWS-LC': r'aws-lc$', 'LibreSSL': r'libressl(_\d[\d_]*)?$', 'mbedTLS': r'mbedtls(_\d[\d_]*)?$', 'GnuTLS': r'gnutls$', 'nettle': r'nettle$', 'Libgcrypt': r'libgcrypt$', 'NSS': r'nss(_latest|_esr)?$', 'libsodium': r'libsodium$',
-    'libssh': r'libssh$', 'libssh2': r'libssh2$', 'Botan': r'botan\d?$', 'Crypto++': r'cryptopp$', 'LibTomCrypt': r'libtomcrypt$', 's2n-tls': r's2n-tls$', 'liboqs': r'liboqs$', 'BearSSL': r'bearssl$'}
+CHANNEL_NAMES = {'OpenSSL': r'openssl(_\d[\d_]*)?$', 'BoringSSL': r'boringssl$', 'AWS-LC': r'aws-lc$', 'LibreSSL': r'libressl(_\d[\d_]*)?$', 'mbedTLS': r'mbedtls(_\d[\d_]*)?$', 'GnuTLS': r'gnutls$', 'nettle': r'nettle(_\d)?$', 'Libgcrypt': r'libgcrypt$', 'NSS': r'nss(_latest|_esr|_\d+_\d+)?$', 'libsodium': r'libsodium$',
+    'libssh': r'libssh$', 'libssh2': r'libssh2$', 'Botan': r'botan\d?$', 'Crypto++': r'cryptopp$', 'LibTomCrypt': r'libtomcrypt$', 's2n-tls': r's2n-tls$', 'liboqs': r'liboqs$', 'BearSSL': r'bearssl$', 'leancrypto': r'leancrypto$'}
 SCANNER = {'Mbed TLS': 'mbedTLS', 'mbed TLS': 'mbedTLS', 'libgcrypt': 'Libgcrypt'}
 def lines(pattern): return [json.loads(l) for f in sorted(glob.glob(at(pattern))) for l in open(f)]
 def sure(lib, version, proof, need):
     if lib == 'interface of OpenSSL': return False  # offers the functions of OpenSSL, but does not say which library it is
     return not (lib == 'Crypto++' and any('cryptopp' in n for n in need))  # its headers leave type names in every program that uses it
+def tracked():
+    """{package: issue} for the names in the two open lists of nixpkgs: OpenSSL (570550), Electron and Chromium (559231)"""
+    out = {}
+    for n in (570550, 559231):
+        f = at(f'issue-{n}.json')
+        if not os.path.exists(f): subprocess.run(['curl', '-4', '-sSL', '--fail', '-m', '60', '-o', f, f'https://api.github.com/repos/NixOS/nixpkgs/issues/{n}'], check=True)
+        for m in re.finditer(r'^(?:\* \[.\] ~*|\|)([\w.+-]*?\w)(?:\.out)?~*\s*(?::|\||$)', json.load(open(f))['body'].replace('\r', ''), re.M):
+            if m[1] != 'attribute': out[m[1]] = f'{out[m[1]]} #{n}' if m[1] in out else f'#{n}'
+    return out
 def rows(found, attrs, today_rows):
     """one row for each library in each file"""
-    have = {lib: sorted({v['version'] for a, v in attrs.items() if re.match(p, a) and v['version']}) for lib, p in CHANNEL_NAMES.items()}; out = []; doubt = []
+    their = tracked(); have = {lib: sorted({re.sub('-unstable-.*', '', v['version']) for a, v in attrs.items() if re.match(p, a) and v['version']}) for lib, p in CHANNEL_NAMES.items()}; out = []; doubt = []
     for t in today_rows:
-        c = found.get(t['store'][:32])
+        c = found.get(t.get('store', '')[:32])
         if not c: continue
         seen = {(SCANNER.get(m[1], m[1]), '/' + f): m[2] for n, v, files in c['scanner'] for m in [re.match(r'(.+?) (\d[\w.+-]*)$', n)] if m for f in files}
         a = attrs.get(t['attr'], {})
-        for path, size, sha, system_, libs, need, crates, paths in c['files']:
+        for path, size, sha, system_, libs, need, crates, paths, *marks in c['files']:
             for lib, (version, proof) in libs.items():
                 f = path.rsplit('/', 1)[-1]; named = family(path)
                 row = {'package': t['attr'], 'version': a.get('version') or '', 'library': lib, 'library_version': version, 'version_in_channel': ' '.join(have.get(lib, [])),
                     'differs': '' if not version or not have.get(lib) or version.startswith(('crate', 'in ')) else 'no' if version in have[lib] else 'yes', 'file': path,
                     'form': 'in an archive' if '!/' in path else 'library file' if named or CODE.search(f) else 'in a program', 'system': system_, 'found_by': 'name and content' if named and not named.startswith('in: ') else 'content',
-                    'proof': proof, 'scanner_names_it': seen.get((lib, path), ''), 'upstream_binary': 'yes' if a.get('binary') else '', 'unpacked_inside': 'yes' if t['inside'] else '', 'size': size, 'sha256_start': sha, 'store_path': '/nix/store/' + t['store'], 'nix_file': a.get('file') or ''}
+                    'proof': proof, 'scanner_names_it': seen.get((lib, path), ''), 'upstream_binary': 'yes' if a.get('binary') else '', 'unpacked_inside': 'yes' if t['inside'] else '', 'in_list_of': their.get(t['attr'], ''), 'size': size, 'sha256_start': sha, 'store_path': '/nix/store/' + t['store'], 'nix_file': a.get('file') or ''}
                 (out if sure(lib, version, proof, need) else doubt).append(row)
     return sorted({json.dumps(r) for r in out}), sorted({json.dumps(r) for r in doubt}), have
 def rust_table():
     """rust.json and rust.csv: the cryptography in every program that is built with cargo"""
     attrs = json.load(open(at(CHANNEL + '.attrs.json'))); name = {l[:32]: l.split()[1] for l in open(at('rust.txt'))}; out = []; C = [c for c in lines('rust-content*.jsonl')]; read = {c['store'][:32] for c in C if 'error' not in c}
     for c in C:
-        for path, size, sha, system_, libs, need, noted, paths in c['files']:
+        for path, size, sha, system_, libs, need, noted, paths, *marks in c['files']:
             if system_ != 'linux x86_64' or '!/' in path: continue
             get = lambda l, k: ' '.join(sorted({x.split()[1] for x in l if x.split()[0] == k}))
             row = {'package': name[c['store'][:32]], 'version': (attrs.get(name[c['store'][:32]]) or {}).get('version') or '', 'file': path}
