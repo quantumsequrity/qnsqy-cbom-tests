@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Which groups and curves do open-source programs write into their own code and settings?
 
+    find.py projects.tsv          groups of a key exchange, and curves for new keys
+    find.py projects.tsv cfrg     constructions that the CFRG has specified on top of such a group
+
 Reads projects.tsv (key, repository, commit, version), takes the source of each project at that commit from
-GitHub, and writes every place that names a group of a key exchange or a curve for a new key, with six lines
-before and after it, to found.jsonl. It decides nothing: which of the places are a fixed choice, an option or
+GitHub, and writes every place that names one of them, with six lines before and after it, to found.jsonl. It decides nothing: which of the places are a fixed choice, an option or
 a test is for the reader to say. Nothing is stored and no code of a project is run.
 """
 import concurrent.futures as cf, collections, json, re, sys, tarfile, time, urllib.request
@@ -35,6 +37,24 @@ KINDS = {
                           r'ecparam\s|ec_paramgen_curve|-newkey\s+ec|ssh-keygen\s|curve_name|generate_key_pair|EC\.generate|public_key:generate_key|KeyType\w*(EC|Ec)\w*|EC(DSA)?P?(256|384|521)\b', 0),
     'p256-name': re.compile(r'\b(prime256v1|secp256r1|nistp256|nistP256|P-256|P_256|P256|NIST_?P-?256|X9_62_prime256v1|X9_62_PRIME256V1|SECP256R1|secp256R1|CurveP256|CURVE_P256|NID_X9_62_prime256v1|ES256|ec256|EC256|ecdsap256|EcdsaP256)\b'),
 }
+CFRG = {
+    'hpke': re.compile(r'\bhpke\b|hpke[-_.]|[-_./]hpke|\bHPKE', re.I),
+    'vrf': re.compile(r'\bec_?vrf|\bvrf\b|verifiable random function', re.I),
+    'frost': re.compile(r'\bFROST\b|\bfrost[-_](?:core|ed25519|ed448|p256|p384|ristretto255|secp256k1|dalek)|flexible round-optimi', 0),
+    'opaque': re.compile(r'\bopaque[-_](?:ke|ts|wasm|server|client|js)\b|\bOPAQUE\b|serenity-kit/opaque|\baPAKE\b', 0),
+    'oprf': re.compile(r'\bv?oprf\b|[-_./]v?oprf|oblivious pseudo-?random', re.I),
+    'spake2': re.compile(r'spake2', re.I),
+    'cpace': re.compile(r'\bcpace\b', re.I),
+    'bls': re.compile(r'bls12[-_]?381|\bblst\b|\bbls[-_]?(?:sig|signature)', re.I),
+    'bbs': re.compile(r'\bbbs\+|\bbbs[-_]?(?:sig|signature|2023)|\bBBS\b', 0),
+    'sigma-proofs': re.compile(r'sigma[-_ ]?(?:proof|protocol)|\bfiat[-_ ]shamir\b|\blongfellow\b|\bzero[-_ ]knowledge proof', re.I),
+    'hash-to-curve': re.compile(r'hash[-_ ]?to[-_ ]?(?:curve|group|field)\b|_XMD:SHA|SSWU', re.I),
+    'ristretto-decaf': re.compile(r'ristretto(?:255)?\b|decaf448', re.I),
+    'blind-rsa': re.compile(r'blind[-_ ]?rsa|\bRSABSSA|rsa[-_ ]blind[-_ ]sig', re.I),
+    'vdaf': re.compile(r'\bvdaf\b|\bprio3\b|\bpoplar1\b', re.I),
+}
+if len(sys.argv) > 2 and sys.argv[2] == 'cfrg':
+    KINDS = CFRG; EXT |= {'lock', 'sum', 'txt', 'gradle', 'csproj', 'pom'}
 NEAR = 6
 
 

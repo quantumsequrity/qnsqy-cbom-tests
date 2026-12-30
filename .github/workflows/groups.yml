@@ -1,16 +1,15 @@
-# Which groups of a key exchange, and which curves for new keys, do 119 open-source projects name in their own
-# code and settings? The commits are those of https://github.com/quantumsequrity/cbom-examples .
-name: groups
+# Which constructions of the CFRG do 116 open-source projects name in their own code and settings? The commits are those of https://github.com/quantumsequrity/cbom-examples .
+name: cfrg
 
 on:
   push:
-    branches: [groups]
+    branches: [cfrg]
 
 permissions:
   contents: read
 
 concurrency:
-  group: groups
+  group: cfrg
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 tools/find.py projects.tsv
+      - run: python3 tools/find.py projects.tsv cfrg
       - if: always()
         run: gzip -9 found.jsonl
       - if: always()
