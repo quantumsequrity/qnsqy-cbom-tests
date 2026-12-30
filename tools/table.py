@@ -18,6 +18,10 @@ WAY = {
 }
 
 
+def measured(case):
+    return bool(case['connections']) and not case['answer'].startswith('NO ANSWER')
+
+
 def works(case):
     return case['answer'].startswith('200 ')
 
@@ -42,7 +46,15 @@ def plain(answer):
 def cell(case):
     if case is None:
         return '-'
+    if not measured(case):
+        return 'not measured'
     return seen(case) if works(case) else f'**no**: {seen(case)}'
+
+
+def trust(case):
+    if case is None or not measured(case):
+        return '-' if case is None else 'not measured'
+    return ('works' if works(case) else 'refused') + ('' if works(case) == (case['wanted'] == 'works') else ' (**not as wanted**)')
 
 
 def table(head, rows):
@@ -92,8 +104,7 @@ def main(folders):
         for key, way in WAY.items():
             mine = {c['what']: c for c in cases if c['kind'] == 'trust' and (c['client'], c['tls'], bool(c['groups'])) == key}
             if mine:
-                rows.append((facts['android'], way, *(('works' if works(mine[w]) else 'refused') +
-                             ('' if works(mine[w]) == (mine[w]['wanted'] == 'works') else ' (**not as wanted**)') if w in mine else '-' for w in whats)))
+                rows.append((facts['android'], way, *(trust(mine.get(w)) for w in whats)))
     if rows:
         table(['Android', 'Client', *whats], rows)
 
@@ -101,7 +112,7 @@ def main(folders):
     errors = {}
     for facts, cases in runs:
         for c in cases:
-            if not works(c):
+            if measured(c) and not works(c):
                 errors.setdefault((c['kind'], c['what'] or c['server'], c['client'], plain(c['answer'])), []).append(facts['android'] + ' ' + c['tls'] + (' property' if c['groups'] else ''))
     table(['Server or certificate', 'Client', 'Error', 'Seen on'], [(w, c, a, ', '.join(dict.fromkeys(on))) for (_, w, c, a), on in errors.items()])
 

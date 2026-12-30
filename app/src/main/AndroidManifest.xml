@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- HttpEngine asks for the state of the network -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 17 asks for it before an app may reach 10.0.2.2, the machine that runs the emulator -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 

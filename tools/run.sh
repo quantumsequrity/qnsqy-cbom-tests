@@ -6,12 +6,13 @@ out=out/$name
 export PATH="$ANDROID_HOME/platform-tools:$PATH" # adb
 mkdir -p "$out" app/src/main/res/raw
 
+# shellcheck disable=SC2329 # trap calls it
 finish() { # also after a failure: what helps to understand it
   status=$?
   set +e
   docker logs server > "$out/server.log" 2>&1
   timeout 60 adb logcat -d -v time '*:W' 2> /dev/null | tail -c 3000000 > "$out/logcat.txt"
-  cp emulator.log sdk.log avd.log "$out/" 2> /dev/null
+  cp emulator-*.log crash-*.log sdk.log avd.log "$out/" 2> /dev/null
   exit "$status"
 }
 trap finish EXIT
@@ -35,8 +36,10 @@ echo "::endgroup::"
 
 echo "::group::One connection after the other"
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-python3 tools/measure.py "$out" "$cases"
+complete=0
+python3 tools/measure.py "$out" "$cases" || complete=1
 echo "::endgroup::"
 
 python3 tools/table.py "$out" > "$out/result.md"
 cat "$out/result.md"
+exit "$complete"

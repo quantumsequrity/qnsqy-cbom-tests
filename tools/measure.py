@@ -88,18 +88,34 @@ def main(out, small):
     (out / 'device.json').write_text(json.dumps(facts, indent=1) + '\n')
     print(json.dumps(facts, indent=1), flush=True)
 
+    system = shell('pidof system_server')
     ways = [w for w in WAYS if w[0] != 'HttpEngine' or int(facts['api']) >= 34]
     if small:
         ways = [w for w in ways if w[0] == 'HttpsURLConnection' and w[1] == 'platform']
     cases = [('key exchange', None, None, *w, '10.0.2.2', s) for w in ways for s in ('any', 'hybrid only', 'classical', 'TLS 1.2')]
     cases += [('trust', what, wanted, *w, address, s) for w in ways if not w[2] for what, address, s, wanted in TRUST]
+    for _ in range(30):  # the network needs a moment after the start of Android
+        if ask(recorder, 'before', 'HttpsURLConnection', 'platform', None, '10.0.2.2', 'any')[2]:
+            break
+        time.sleep(3)
+    missing = []
     with (out / 'cases.jsonl').open('w') as file:
         for number, (kind, what, wanted, client, tls, groups, address, server) in enumerate(cases, 1):
-            answer, load, connections = ask(recorder, number, client, tls, groups, address, server)
+            for attempt in range(3):  # no answer or no connection says nothing about TLS: the app could not run or had no network
+                answer, load, connections = ask(recorder, f'{number}.{attempt}', client, tls, groups, address, server)
+                if connections and not answer.startswith('NO ANSWER'):
+                    break
+                missing.append(number)
+                time.sleep(20)
             file.write(json.dumps({'case': number, 'kind': kind, 'what': what, 'wanted': wanted, 'client': client, 'tls': tls, 'groups': groups,
                                    'server': server, 'answer': answer, 'load_ms': load, 'connections': connections}) + '\n')
             file.flush()
             print(f'{number}/{len(cases)} {client} | {tls} | {"property" if groups else "-"} | {what or server}: {answer[:300]}', flush=True)
+    if shell('pidof system_server') != system:
+        print('Android has started again in between')
+    lost = sorted({n for n in missing if missing.count(n) == 3})
+    if lost:
+        sys.exit(f'{len(lost)} cases without an answer, not measured: {lost}')
 
 
 if __name__ == '__main__':
