@@ -1,0 +1,106 @@
+diff --git a/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/MlKemKeyExchange.kt b/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/MlKemKeyExchange.kt
+new file mode 100644
+index 0000000..75b2d21
+--- /dev/null
++++ b/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/MlKemKeyExchange.kt
+@@ -0,0 +1,72 @@
++package com.foxdebug.acode.sftp
++
++import com.sshtools.client.SshKeyExchangeClientFactory
++import com.sshtools.client.components.DiffieHellmanEcdh
++import com.sshtools.common.ssh.SecurityLevel
++import com.sshtools.synergy.ssh.SshContext
++import org.bouncycastle.crypto.agreement.X25519Agreement
++import org.bouncycastle.crypto.generators.MLKEMKeyPairGenerator
++import org.bouncycastle.crypto.kems.MLKEMExtractor
++import org.bouncycastle.crypto.params.MLKEMKeyGenerationParameters
++import org.bouncycastle.crypto.params.MLKEMParameters
++import org.bouncycastle.crypto.params.MLKEMPrivateKeyParameters
++import org.bouncycastle.crypto.params.MLKEMPublicKeyParameters
++import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
++import org.bouncycastle.crypto.params.X25519PublicKeyParameters
++import org.bouncycastle.jce.provider.BouncyCastleProvider
++import java.security.MessageDigest
++import java.security.SecureRandom
++
++/**
++ * Replaces the class in maverick-bc 3.2.1, which needs ML-KEM classes from a package
++ * that Bouncy Castle 1.86 no longer has.
++ */
++class MlKemKeyExchange :
++    DiffieHellmanEcdh(NAME, "X25519", "SHA-256", SecurityLevel.PARANOID, PRIORITY) {
++
++    private lateinit var mlKem: MLKEMExtractor
++    private lateinit var mlKemPublicKey: ByteArray
++    private lateinit var x25519: X25519PrivateKeyParameters
++
++    override fun initCrypto() {
++        val random = SecureRandom()
++        val generator = MLKEMKeyPairGenerator()
++        generator.init(MLKEMKeyGenerationParameters(random, MLKEMParameters.ml_kem_768))
++        val pair = generator.generateKeyPair()
++        mlKem = MLKEMExtractor(pair.private as MLKEMPrivateKeyParameters)
++        mlKemPublicKey = (pair.public as MLKEMPublicKeyParameters).encoded
++        x25519 = X25519PrivateKeyParameters(random)
++    }
++
++    override fun encodeQC(): ByteArray = mlKemPublicKey + x25519.generatePublicKey().encoded
++
++    override fun decodeQS(reply: ByteArray): ByteArray {
++        val expected = mlKem.encapsulationLength + X25519PublicKeyParameters.KEY_SIZE
++        require(reply.size == expected) { "Invalid $NAME reply length: ${reply.size}" }
++        return reply
++    }
++
++    override fun generateSecret(): ByteArray {
++        val split = mlKem.encapsulationLength
++        val agreement = X25519Agreement()
++        val x25519Secret = ByteArray(agreement.agreementSize)
++        agreement.init(x25519)
++        agreement.calculateAgreement(X25519PublicKeyParameters(Q_S, split), x25519Secret, 0)
++
++        val digest = MessageDigest.getInstance("SHA-256")
++        digest.update(mlKem.extractSecret(Q_S.copyOfRange(0, split)))
++        return digest.digest(x25519Secret)
++    }
++
++    override fun getProvider(): String = BouncyCastleProvider.PROVIDER_NAME
++
++    class Factory : SshKeyExchangeClientFactory<MlKemKeyExchange> {
++        override fun create() = MlKemKeyExchange()
++        override fun getKeys(): Array<String> = arrayOf(NAME)
++    }
++
++    companion object {
++        const val NAME = SshContext.KEX_MLKEM768_X25519_SHA256
++        private const val PRIORITY = 99999
++    }
++}
+diff --git a/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/Sftp.java b/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/Sftp.java
+index c0ae205..bd1dd2a 100644
+--- a/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/Sftp.java
++++ b/platforms/android/app/src/main/java/com/foxdebug/acode/sftp/Sftp.java
+@@ -244,7 +244,9 @@ public class Sftp extends Service {
+   private static void configureClient(
+     SshClientContext sshContext,
+     HostKeyVerification hostKeys
+-  ) {
++  ) throws IOException, SshException {
++    sshContext.supportedKeyExchanges().add(new MlKemKeyExchange.Factory());
++    sshContext.setPreferredKeyExchange(MlKemKeyExchange.NAME);
+     sshContext.setHostKeyVerification(hostKeys);
+     FileSystemPolicy policy = sshContext.getPolicy(FileSystemPolicy.class);
+     policy.setSftpMaxWindowSize(
+diff --git a/platforms/android/gradle/libs.versions.toml b/platforms/android/gradle/libs.versions.toml
+index 1b133ec..6a82223 100644
+--- a/platforms/android/gradle/libs.versions.toml
++++ b/platforms/android/gradle/libs.versions.toml
+@@ -19,7 +19,7 @@ coreSplashscreen = "1.2.0"
+ documentfile = "1.1.0"
+ javaWebsocket = "1.6.0"
+ junit = "4.13.2"
+-maverick = "3.1.4"
++maverick = "3.2.1"
+ nanohttpd = "2.3.1"
+ okhttp = "5.5.0"
+ robolectric = "4.17"

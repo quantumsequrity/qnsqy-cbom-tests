@@ -1,0 +1,213 @@
+# Which SSH servers does the Android app Acode reach, as it is, and with a
+# change that adds the key exchange mlkem768x25519-sha256?
+#
+# "build" makes two release builds of the app, with R8, as the project ships
+# it. In both, the debugging port of the WebView is open, so that a script can
+# make the calls that the file browser and the terminal of the app make.
+# "app" installs the first build in an Android emulator and connects, then
+# installs the second one over it, the way an update reaches a user, and
+# connects again.
+# "class" compiles the new class alone and makes 2,000 connections with it.
+name: acode
+
+on:
+  push:
+    branches: [acode]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acode
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  SOURCE: b943a28d317301cbf0913d1e10eb623afe3235fd
+
+jobs:
+  build:
+    name: build, ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        build: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: Acode-Foundation/Acode
+          ref: ${{ env.SOURCE }}
+          path: acode
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '26'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: The source
+        working-directory: acode
+        run: |
+          if [ "${{ matrix.build }}" = after ]; then git apply --index ../acode.patch; git diff --cached --stat; fi
+          file=platforms/android/app/src/main/java/com/foxdebug/acode/runtime/BaseWebActivity.kt
+          sed -i 's/setWebContentsDebuggingEnabled(BuildConfig.DEBUG)/setWebContentsDebuggingEnabled(true)/' "$file"
+          git diff --stat --exit-code && { echo 'The debugging port was not opened'; exit 1; }
+          npm pkg get version androidPackageId
+
+      - name: Android SDK packages and npm packages
+        working-directory: acode
+        run: |
+          for attempt in 1 2 3; do
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' > sdk.txt 2>&1 && break
+            [ "$attempt" = 3 ] && { tail -20 sdk.txt; exit 1; }
+            sleep 10
+          done
+          npm ci --no-audit --no-fund
+
+      - name: The release build
+        working-directory: acode
+        run: |
+          npm run build -- android prod apk > build.txt 2>&1 || { tail -80 build.txt; exit 1; }
+          command grep -iE 'warning.*(sshtools|bouncycastle|sftp)' build.txt | head -20 || true
+          tail -3 build.txt
+          mkdir -p ../apk
+          cp platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk "../apk/${{ matrix.build }}.apk"
+          ls -l ../apk
+
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: apk/${{ matrix.build }}.apk
+          key: acode-${{ matrix.build }}-${{ github.run_id }}
+
+      - name: The project's own native unit tests, with the change
+        if: matrix.build == 'after'
+        working-directory: acode
+        run: |
+          npm run test:android -- store > tests.txt 2>&1 || { tail -80 tests.txt; exit 1; }
+          python3 - <<'PYTHON' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, re
+          suites = [open(f, encoding='utf-8').read(2000) for f in glob.glob('platforms/android/app/build/test-results/**/*.xml', recursive=True)]
+          total = {k: sum(int(re.search(rf'<testsuite [^>]*\b{k}="(\d+)"', s)[1]) for s in suites) for k in ('tests', 'failures', 'errors', 'skipped')}
+          print(f'Native unit tests of the project with the change: {len(suites)} suites, {total}')
+          PYTHON
+
+  app:
+    name: app, Android API ${{ matrix.api }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['26', '30', '36']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: apk/before.apk
+          key: acode-before-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: apk/after.apk
+          key: acode-after-${{ github.run_id }}
+          fail-on-cache-miss: true
+
+      - name: One key for both builds
+        run: |
+          pass=$(openssl rand -hex 16)
+          echo "::add-mask::$pass"
+          export pass
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore key.p12 -storetype PKCS12 -storepass:env pass -alias trial -keyalg RSA -keysize 3072 -validity 2 -dname CN=trial > /dev/null
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for build in before after; do "$signer" sign --ks key.p12 --ks-key-alias trial --ks-pass env:pass "apk/$build.apk"; done
+          rm key.p12
+          ls -l apk
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: The SSH servers
+        run: |
+          bash servers.sh
+          echo "::add-mask::$(cat t/password)"
+
+      - name: The emulator
+        run: bash emulator.sh "${{ matrix.api }}"
+
+      - name: The app as it is
+        run: |
+          adb install -r -g apk/before.apk
+          node drive.mjs before "${{ matrix.api }}"
+
+      - name: The app with the change, as an update
+        if: always()
+        run: |
+          adb install -r -g apk/after.apk
+          node drive.mjs after "${{ matrix.api }}" 100
+
+      - name: The table
+        if: always()
+        run: |
+          adb logcat -d 2>/dev/null | grep -E 'Sftp|AndroidRuntime|FATAL' | tail -200 > out/logcat.txt || true
+          node table.mjs
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: app-${{ matrix.api }}
+          path: out
+          retention-days: 30
+
+  class:
+    name: the new class alone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - name: The class, compiled
+        run: |
+          mkdir -p jars src
+          cd jars
+          maven=https://repo1.maven.org/maven2
+          for name in maverick-synergy-client maverick-synergy-common maverick-base maverick-utils maverick-logging; do
+            curl -sfLO --retry 5 --retry-all-errors "$maven/com/sshtools/$name/3.2.1/$name-3.2.1.jar"
+          done
+          for name in bcprov bcpkix bcutil; do
+            curl -sfLO --retry 5 --retry-all-errors "$maven/org/bouncycastle/$name-jdk15to18/1.86/$name-jdk15to18-1.86.jar"
+          done
+          cd ../src
+          git init -q .
+          git apply --include='*/MlKemKeyExchange.kt' ../acode.patch
+          cd ..
+          kotlinc -version
+          kotlinc -jvm-target 21 -classpath "$(printf '%s:' jars/*.jar)" $(find src -name '*.kt') -include-runtime -d jars/new.jar
+
+      - name: 2,000 connections
+        run: |
+          bash servers.sh
+          java -cp "$(printf '%s:' jars/*.jar)" Many.java 2301 2000 > many.txt 2>&1 || failed=1
+          cat many.txt
+          { echo '```'; cat many.txt; docker logs only-hybrid 2>&1 | grep -oE 'kex: algorithm: \S+' | sort | uniq -c; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit ${failed:-0}

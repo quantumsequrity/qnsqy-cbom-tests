@@ -1,0 +1,3 @@
+# The Android app Acode and SSH servers with a post-quantum key exchange
+
+The workflow of this branch builds [Acode](https://github.com/Acode-Foundation/Acode) twice from one commit, as it is and with `acode.patch`, and connects both builds in Android emulators to OpenSSH servers: password and key, a command, a file over SFTP in both directions, the terminal, new keys inside a connection, and an update of the app over the data of the build before it. A table goes into the summary of the run. Everything runs on the machine of the workflow, nothing is published. The keys and the password are made there for each run.
