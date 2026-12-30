@@ -1,10 +1,14 @@
 # Which key exchange does the HTTPS port of the Higress gateway use in TLS,
 # and what does an EnvoyFilter with a list of curves change?
 #
-# A small cluster on this machine (kind), Higress 2.2.8 from its chart, two
-# hosts with a certificate each. OpenSSL 3.5 asks port 443 with four clients,
-# curl asks port 80 and port 443, and the gateway says which TLS settings it
-# uses: before the filter, with the filter, and after the filter is gone.
+# A small cluster on this machine (kind) and Higress 2.2.8 from its chart.
+# TLS of the hosts ends at the gateway, for one of them only with a client
+# certificate. Later a host with TLS passthrough comes in, whose backend does
+# TLS itself. OpenSSL 3.5 asks port 443 with four clients, curl asks port 80
+# and port 443, and the gateway says which TLS settings it uses. Tried are a
+# filter for every host on port 443, a filter that names its hosts, and the
+# setting COMPLIANCE_POLICY=pqc. The second job does the same with another
+# release name, another namespace and HTTP/3.
 # Every answer stands in the log and in the files of the run.
 name: higress-tls
 
@@ -30,28 +34,37 @@ env:
 
 jobs:
   higress-tls:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: as-it-comes
+            release: higress
+            namespace: higress-system
+            http3: "false"
+            hosts: example.test second.test mutual.test
+            named: example.test mutual.test
+          - name: other-names-and-http3
+            release: edge
+            namespace: gateways
+            http3: "true"
+            hosts: example.test second.test
+            named: example.test
+    env:
+      RELEASE: ${{ matrix.release }}
+      NS: ${{ matrix.namespace }}
+      HTTP3: ${{ matrix.http3 }}
+      HOSTS: ${{ matrix.hosts }}
+      NAMED: ${{ matrix.named }}
     steps:
-      - name: The scripts and the filter
+      - name: The filters
         run: |
           mkdir -p t out
-          cat > out/filter.yaml <<'YAML'
-          apiVersion: networking.istio.io/v1alpha3
-          kind: EnvoyFilter
-          metadata:
-            name: tls-key-exchange
-            namespace: higress-system
-          spec:
-            workloadSelector:
-              labels:
-                higress: higress-system-higress-gateway
-            configPatches:
-            - applyTo: FILTER_CHAIN
-              match:
-                context: GATEWAY
-                listener:
-                  portNumber: 443
+          # The part that all forms share: the list of curves
+          cat > t/patch <<'YAML'
               patch:
                 operation: MERGE
                 value:
@@ -63,76 +76,220 @@ jobs:
                         tls_params:
                           ecdh_curves: [X25519MLKEM768, X25519, P-256]
           YAML
+          cat > t/head <<YAML
+          apiVersion: networking.istio.io/v1alpha3
+          kind: EnvoyFilter
+          metadata:
+            name: tls-key-exchange
+            namespace: $NS
+          spec:
+          YAML
+          # Every host on port 443, for the gateway with this label
+          {
+            cat t/head
+            cat <<YAML
+            workloadSelector:
+              labels:
+                higress: $NS-higress-gateway
+            configPatches:
+            - applyTo: FILTER_CHAIN
+              match:
+                context: GATEWAY
+                listener:
+                  portNumber: 443
+          YAML
+            cat t/patch
+          } > out/every-host.yaml
+          # The same, and only for chains with an HTTP connection manager
+          {
+            cat t/head
+            cat <<YAML
+            configPatches:
+            - applyTo: FILTER_CHAIN
+              match:
+                context: GATEWAY
+                listener:
+                  portNumber: 443
+                  filterChain:
+                    filter:
+                      name: envoy.filters.network.http_connection_manager
+          YAML
+            cat t/patch
+          } > out/http-chains.yaml
+          # Only the hosts that it names, and only TCP
+          {
+            cat t/head
+            echo '  configPatches:'
+            for host in $NAMED; do
+              cat <<YAML
+            - applyTo: FILTER_CHAIN
+              match:
+                context: GATEWAY
+                listener:
+                  name: 0.0.0.0_443
+                  filterChain:
+                    sni: $host
+          YAML
+              cat t/patch
+            done
+          } > out/named-hosts.yaml
+          tail -n +1 out/*.yaml
+
+      - name: The scripts
+        run: |
+          echo "$HOSTS" > t/hosts
           cat > t/chains.py <<'PY'
-          """The TLS settings of each filter chain, out of Envoy's config dump on standard input. No certificate and no key is printed."""
-          import json, sys
+          """chains.py [EXPECTED...]: the TLS settings of each filter chain on port 80 and 443, out of Envoy's config dump on standard input.
+
+          EXPECTED is none, all, refused, or the hosts that shall have X25519MLKEM768 while no other host has it. The exit code
+          says whether the TCP listener on port 443 is like that. No certificate and no key is printed.
+          """
+          import json
+          import sys
+
+          expected = sys.argv[1:]
+          lines, all_hosts, with_list, refused = [], set(), set(), False
           for part in json.load(sys.stdin)['configs']:
               for entry in part.get('dynamic_listeners', []):
                   listener = entry.get('active_state', {}).get('listener', {})
-                  port = listener.get('address', {}).get('socket_address', {}).get('port_value', '?')
+                  name = entry.get('name') or listener.get('name', '?')
+                  if not name.endswith(('_80', '_443')):
+                      continue
+                  tcp443 = name.endswith('_443') and not name.startswith('udp_')
                   chains = listener.get('filter_chains', []) + [c for c in [listener.get('default_filter_chain')] if c]
                   for chain in chains:
-                      hosts = ' '.join(chain.get('filter_chain_match', {}).get('server_names', [])) or 'any host'
-                      tls = chain.get('transport_socket', {}).get('typed_config', {}).get('common_tls_context')
+                      host = ' '.join(chain.get('filter_chain_match', {}).get('server_names', [])) or 'any host'
+                      if tcp443:
+                          all_hosts.add(host)
+                      context = chain.get('transport_socket', {}).get('typed_config', {})
+                      tls = context.get('downstream_tls_context', context).get('common_tls_context')
                       if tls is None:
-                          print(f'port {port} | {hosts} | plain, no TLS part')
+                          lines.append(f'{name} | {host} | no TLS part')
                           continue
-                      secrets = ' '.join(s.get('name', '?') for s in tls.get('tls_certificate_sds_secret_configs', [])) or f"{len(tls.get('tls_certificates', []))} in the listener"
-                      print(f"port {port} | {hosts} | tls_params: {json.dumps(tls.get('tls_params', {}))} | certificate: {secrets}")
+                      params = tls.get('tls_params', {})
+                      curves = params.get('ecdh_curves', [])
+                      if tcp443 and 'X25519MLKEM768' in curves:
+                          with_list.add(host)
+                      versions = [params.get(f'tls_{end}_protocol_version', 'not set') for end in ('minimum', 'maximum')]
+                      secrets = [s.get('name', '?') for s in tls.get('tls_certificate_sds_secret_configs', [])]
+                      ask = ' | asks for a client certificate' if context.get('require_client_certificate') else ''
+                      lines.append(f"{name} | {host} | curves: {' '.join(curves) or 'not set'} | {versions[0]} to {versions[1]}, "
+                                   f"{len(params.get('cipher_suites', []))} cipher suites | {' '.join(secrets) or 'no certificate'}{ask}")
+                  if 'warming_state' in entry:
+                      lines.append(f'{name} | a newer listener waits, for example for a certificate')
                   if 'error_state' in entry:
-                      print(f"port {port} | REFUSED BY ENVOY: {entry['error_state'].get('details')}")
+                      refused = refused or tcp443
+                      lines.append(f"{name} | REFUSED BY ENVOY: {' '.join(entry['error_state'].get('details', '').split())[:160]}")
+          print('\n'.join(sorted(lines)))
+          known = set(open('t/hosts').read().split())
+          if expected == ['refused']:
+              sys.exit(not refused)
+          should = {'none': set(), 'all': {h for h in all_hosts if h != 'passthrough.test'}}.get(' '.join(expected), set(expected))
+          sys.exit(refused or not known <= all_hosts or with_list != should)
           PY
-          cat > t/chains.sh <<'SH'
-          # The filter chains that the gateway uses now
-          kubectl -n higress-system exec deployment/higress-gateway -c higress-gateway -- pilot-agent request GET config_dump | python3 -I t/chains.py
-          SH
+          cat > t/ask.py <<'PY'
+          """ask.py STATE HOST...: four clients of OpenSSL and curl ask each host. One row for each host goes to out/hosts.md, the full answers go to out/STATE/."""
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          state, hosts = sys.argv[1], sys.argv[2:]
+          out = pathlib.Path('out', state)
+          out.mkdir(parents=True, exist_ok=True)
+          CLIENTS = {'as it comes': [], 'only X25519MLKEM768': ['-groups', 'X25519MLKEM768'], 'only X25519': ['-groups', 'X25519'], 'only TLS 1.2': ['-tls1_2']}
+
+
+          def run(*command):
+              try:
+                  done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, text=True, errors='replace')
+              except subprocess.TimeoutExpired:
+                  return 'no answer in 60 seconds'
+              return ''.join(c for c in done.stdout if c.isprintable() or c == '\n').strip()
+
+
+          def port(service, number):
+              return run('kubectl', '-n', os.environ['NS'], 'get', 'service', service, '-o', 'jsonpath={.spec.ports[?(@.port==%d)].nodePort}' % number)
+
+
+          def openssl(name, to, host, *options):
+              words = ['s_client', '-brief', '-connect', f'{node}:{to}', '-servername', host, *options]
+              text = run('docker', 'run', '--rm', '--network', 'kind', '-v', f'{os.getcwd()}/t:/t:ro,z', os.environ['OPENSSL'], *words)
+              (out / f'openssl {host} {name}.txt').write_text(f"$ openssl {' '.join(words)}\n{text}\n")
+              found = {'group': r'^(?:Negotiated TLS1\.3 group|Peer Temp Key): ([^,\n]+)', 'certificate': r'^Peer certificate: (.+)', 'alert': r'alert ([a-z ]+)'}
+              found = {key: (re.search(pattern, text, re.M) or ['', ''])[1].strip() for key, pattern in found.items()}
+              refused = f"refused: {found['alert']}" if found['alert'] else ''
+              established = 'CONNECTION ESTABLISHED' in text  # over HTTP/3 this OpenSSL names only a classical group
+              return {'refused': refused or ('NOT REFUSED' if established else 'no connection'), 'certificate': found['certificate'],
+                      'group': found['group'] or ('connected, group not named' if established else refused or 'no connection')}
+
+
+          def curl(host, scheme, *options):
+              text = run('curl', '-sS', '-m', '20', '--cacert', f't/{host}.pem', '--connect-to', f'::{node}:{https if scheme == "https" else http}',
+                         '-w', ' (code %{http_code})', *options, f'{scheme}://{host}/')
+              with open(out / 'curl.txt', 'a') as file:
+                  file.write(f"$ curl {scheme}://{host}/ {' '.join(options)}\n{text}\n")
+              if text.endswith('(code 000)'):
+                  alert = re.search(r'alert ([a-z ]+)', text)
+                  return f'refused: {alert[1].strip()}' if alert else 'no connection' if 'onnect to' in text else 'no answer'
+              if 's_server' in text:
+                  text = 'the page of the backend itself ' + text[text.rfind('(code'):]
+              return ' '.join(text.replace('|', '/').split())[:200]
+
+
+          def row(file, *cells):
+              line = '| ' + ' | '.join(str(cell) for cell in (state, *cells)) + ' |'
+              print(line)
+              with open(f'out/{file}.md', 'a') as table:
+                  table.write(line + '\n')
+
+
+          node = run('docker', 'inspect', '-f', '{{.NetworkSettings.Networks.kind.IPAddress}}', 'higress-control-plane')
+          http, https = port('higress-gateway', 80), port('higress-gateway', 443)
+          for host in hosts:
+              own = ['-cert', '/t/client.pem', '-key', '/t/client.key'] if host == 'mutual.test' else []
+              answers = [openssl(name, https, host, *own, *options) for name, options in CLIENTS.items()]
+              certificate = next((a['certificate'] for a in answers if a['certificate']), '-')
+              own = ['--cert', 't/client.pem', '--key', 't/client.key'] if own else []
+              page = curl(host, 'https', *own)
+              row('hosts', host, *(a['group'] for a in answers), certificate, page)
+              if own:  # these two stay until the gateway closes the connection, so that its reason is seen
+                  without = openssl('without a client certificate', https, host, '-ign_eof')
+                  stranger = openssl('with one from a stranger', https, host, '-cert', '/t/stranger.pem', '-key', '/t/stranger.key', '-ign_eof')
+                  row('mutual', without['refused'], stranger['refused'], page)
+          row('port80', curl('example.test', 'http'), curl('second.test', 'http'))
+          if os.environ['HTTP3'] == 'true':
+              row('http3', *(openssl(f'http3 {name}', port('http3', 443), 'example.test', '-quic', '-alpn', 'h3', *CLIENTS[name])['group'] for name in ('as it comes', 'only X25519MLKEM768', 'only X25519')))
+          PY
           cat > t/wait.sh <<'SH'
-          # wait.sh yes|no: until the gateway has the list on every chain of port 443, or on none, at most two minutes
-          now=
-          for second in $(seq 0 3 120); do
-            bash t/chains.sh > t/now || true
-            all=$(grep -c '^port 443 .*tls_params' t/now)
-            with=$(grep -c '^port 443 .*X25519MLKEM768' t/now)
-            now="$with of $all filter chains on port 443 have X25519MLKEM768"
-            if [ "$all" -gt 0 ] && { { [ "$1" = yes ] && [ "$with" = "$all" ]; } || { [ "$1" = no ] && [ "$with" = 0 ]; }; }; then
-              echo "$now, after $second seconds"
+          # wait.sh EXPECTED...: until the filter chains of the gateway are as expected, at most 90 seconds
+          for second in $(seq 0 3 90); do
+            kubectl -n "$NS" exec deployment/higress-gateway -c higress-gateway -- pilot-agent request GET config_dump > t/dump.json 2> t/dump.err
+            if python3 -I t/chains.py "$@" < t/dump.json > t/now 2> t/now.err; then
+              echo "as expected ($*) after $second seconds"
+              sleep 5
               exit 0
             fi
             sleep 3
           done
-          echo "NOT AS EXPECTED after two minutes: $now"
+          echo "NOT AS EXPECTED ($*) after 90 seconds"
+          cat t/now.err
           SH
-          cat > t/ask.sh <<'SH'
-          # ask.sh STATE: the four clients on port 443, curl on port 80 and 443, the TLS settings of the gateway
+          cat > t/state.sh <<'SH'
+          # state.sh STATE EXPECTED...: waits for the filter chains, asks every host and writes both down
           state=$1
-          out="out/$state"
-          mkdir -p "$out"
-          node=$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' higress-control-plane)
-          port() { kubectl -n higress-system get service higress-gateway -o jsonpath="{.spec.ports[?(@.port==$1)].nodePort}"; }
-          http=$(port 80)
-          https=$(port 443)
-          for host in example.test second.test; do
-            for client in "as it comes" "-groups X25519MLKEM768" "-groups X25519" "-tls1_2"; do
-              option=${client#as it comes}
-              file="$out/openssl $host $client.txt"
-              echo "\$ openssl s_client -brief -connect GATEWAY:443 -servername $host $option" > "$file"
-              # shellcheck disable=SC2086 # the option is two words
-              timeout 60 docker run --rm --network kind "$OPENSSL" s_client -brief -connect "$node:$https" -servername "$host" $option < /dev/null >> "$file" 2>&1
-              echo "exit $?" >> "$file"
-              version=$(sed -n 's/^Protocol version: //p' "$file")
-              group=$(sed -n 's/^Negotiated TLS1.3 group: //p; s/^Peer Temp Key: //p' "$file" | head -1)
-              name=$(sed -n 's/^Peer certificate: //p' "$file")
-              alert=$(grep -oE 'alert [a-z ]+' "$file" | head -1)
-              echo "| $state | $host | $client | ${version:-no connection} | ${group:-${alert:-see the file}} | ${name:--} |" >> out/openssl.md
-              cat "$file"
-            done
-            for scheme in http https; do
-              if [ "$scheme" = http ]; then to=$http; else to=$https; fi
-              answer=$(curl -sS -m 30 --cacert "t/$host.pem" --connect-to "::$node:$to" -w ' code %{http_code}' "$scheme://$host/" 2>&1 | tr '\n|' '  ')
-              echo "| $state | $scheme://$host/ | $answer |" | tee -a out/curl.md
-            done
-          done
-          bash t/chains.sh | tee "$out/chains.txt"
+          shift
+          bash t/wait.sh "$@" | tee t/waited
+          read -ra hosts < t/hosts
+          python3 -I t/ask.py "$state" "${hosts[@]}"
+          {
+            printf '\n**%s**: %s\n```\n' "$state" "$(head -1 t/waited)"
+            cat t/now
+            printf '```\n'
+          } | tee -a out/chains.md
+          kubectl -n "$NS" get pods -l app=higress-gateway --no-headers | sed "s/^/$state: /" | tee -a out/pods.txt
+          exit 0
           SH
 
       - name: A small cluster
@@ -144,14 +301,19 @@ jobs:
 
       - name: Higress from its chart
         run: |
-          helm install higress higress --repo https://higress.io/helm-charts --version "$CHART" --namespace higress-system --create-namespace --set global.hub="$HUB" --set global.local=true
-          kubectl -n higress-system rollout status deployment/higress-controller --timeout=12m
-          kubectl -n higress-system rollout status deployment/higress-gateway --timeout=6m
+          set -- higress --repo https://higress.io/helm-charts --version "$CHART" --namespace "$NS" --set global.hub="$HUB" --set global.local=true
+          if [ "$HTTP3" = true ]; then set -- "$@" --set global.enableH3=true; fi
+          echo "$*" > t/chart
+          helm install "$RELEASE" "$@" --create-namespace
+          kubectl -n "$NS" rollout status deployment/higress-controller --timeout=12m
+          kubectl -n "$NS" rollout status deployment/higress-gateway --timeout=6m
+          kubectl -n "$NS" get pods -l app=higress-gateway --show-labels
 
-      - name: Two hosts with a certificate each
+      - name: Hosts whose TLS ends at the gateway
         run: |
-          for host in example.test second.test; do
-            openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$host" -addext "subjectAltName=DNS:$host" -keyout "t/$host.key" -out "t/$host.pem" 2> /dev/null
+          own() { openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$1" -addext "subjectAltName=DNS:$1" -keyout "t/$2.key" -out "t/$2.pem" 2> /dev/null; }
+          for host in $HOSTS; do
+            own "$host" "$host"
             kubectl create secret tls "${host%.test}-cert" --cert "t/$host.pem" --key "t/$host.key"
           done
           kubectl apply -f - <<'YAML'
@@ -180,30 +342,32 @@ jobs:
             ports:
             - port: 80
               targetPort: 5678
-          ---
+          YAML
+          # One Ingress for each host. The gateway asks for a client certificate at mutual.test.
+          for host in $HOSTS; do
+            note='{}'
+            if [ "$host" = mutual.test ]; then
+              own client-ca.test client-ca
+              own stranger.test stranger
+              openssl req -newkey rsa:2048 -nodes -subj "/CN=client" -keyout t/client.key -out t/client.csr 2> /dev/null
+              echo 'extendedKeyUsage=clientAuth' > t/client.ext
+              openssl x509 -req -in t/client.csr -CA t/client-ca.pem -CAkey t/client-ca.key -CAcreateserial -days 2 -extfile t/client.ext -out t/client.pem 2> /dev/null
+              kubectl create secret generic mutual-cert-cacert --from-file=ca.crt=t/client-ca.pem
+              note='{higress.io/auth-tls-secret: default/mutual-cert-cacert}'
+            fi
+            kubectl apply -f - <<YAML
           apiVersion: networking.k8s.io/v1
           kind: Ingress
           metadata:
-            name: hello
+            name: ${host%.test}
+            annotations: $note
           spec:
             ingressClassName: higress
             tls:
-            - hosts: [example.test]
-              secretName: example-cert
-            - hosts: [second.test]
-              secretName: second-cert
+            - hosts: [$host]
+              secretName: ${host%.test}-cert
             rules:
-            - host: example.test
-              http:
-                paths:
-                - path: /
-                  pathType: Prefix
-                  backend:
-                    service:
-                      name: hello
-                      port:
-                        number: 80
-            - host: second.test
+            - host: $host
               http:
                 paths:
                 - path: /
@@ -214,26 +378,146 @@ jobs:
                       port:
                         number: 80
           YAML
+          done
+          if [ "$HTTP3" = true ]; then
+            kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: http3
+            namespace: $NS
+          spec:
+            type: NodePort
+            selector: {app: higress-gateway}
+            ports:
+            - port: 443
+              targetPort: 443
+              protocol: UDP
+          YAML
+          fi
           kubectl rollout status deployment/hello --timeout=3m
-          bash t/wait.sh no
-          sleep 5
 
-      - name: Before the filter
-        run: bash t/ask.sh before
+      - name: No filter
+        run: bash t/state.sh 1-no-filter none
 
-      - name: With the filter
+      - name: The filter for every host
         run: |
-          kubectl apply -f out/filter.yaml
-          bash t/wait.sh yes
-          sleep 5
-          bash t/ask.sh with
+          kubectl apply -f out/every-host.yaml
+          bash t/state.sh 2-every-host all
 
-      - name: After the filter is gone
+      - name: No filter, and a new host with TLS passthrough
         run: |
-          kubectl delete -f out/filter.yaml
-          bash t/wait.sh no
-          sleep 5
-          bash t/ask.sh after
+          kubectl delete -f out/every-host.yaml
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/O=the backend itself/CN=passthrough.test" -addext "subjectAltName=DNS:passthrough.test" -keyout t/passthrough.test.key -out t/passthrough.test.pem 2> /dev/null
+          kubectl create secret tls own-tls --cert t/passthrough.test.pem --key t/passthrough.test.key
+          kubectl apply -f - <<YAML
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: own-tls
+          spec:
+            selector:
+              matchLabels: {app: own-tls}
+            template:
+              metadata:
+                labels: {app: own-tls}
+              spec:
+                containers:
+                - name: own-tls
+                  image: $OPENSSL
+                  args: [s_server, -accept, "8443", -cert, /tls/tls.crt, -key, /tls/tls.key, -www]
+                  volumeMounts:
+                  - {name: tls, mountPath: /tls}
+                volumes:
+                - name: tls
+                  secret: {secretName: own-tls}
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: own-tls
+          spec:
+            selector: {app: own-tls}
+            ports:
+            - port: 8443
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: passthrough
+            annotations:
+              higress.io/ssl-passthrough: "true"
+          spec:
+            ingressClassName: higress
+            rules:
+            - host: passthrough.test
+              http:
+                paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service:
+                      name: own-tls
+                      port:
+                        number: 8443
+          YAML
+          kubectl rollout status deployment/own-tls --timeout=3m
+          echo "$HOSTS passthrough.test" > t/hosts
+          bash t/state.sh 3-passthrough-host-added none
+
+      - name: The filter for every host, beside the passthrough host
+        run: |
+          kubectl apply -f out/every-host.yaml
+          bash t/state.sh 4-every-host-beside-passthrough refused
+
+      - name: The form that names the HTTP connection manager
+        run: |
+          kubectl delete -f out/every-host.yaml
+          bash t/wait.sh none
+          kubectl apply -f out/http-chains.yaml
+          bash t/state.sh 5-http-chains-beside-passthrough refused
+
+      - name: The filter for every host, and a restart of the gateway
+        run: |
+          kubectl delete -f out/http-chains.yaml
+          bash t/wait.sh none
+          kubectl apply -f out/every-host.yaml
+          bash t/wait.sh refused
+          kubectl -n "$NS" rollout restart deployment/higress-gateway
+          kubectl -n "$NS" rollout status deployment/higress-gateway --timeout=2m || echo "the new gateway is not ready"
+          bash t/state.sh 6-every-host-and-a-restart refused
+
+      - name: The filter is gone
+        run: |
+          kubectl delete -f out/every-host.yaml
+          kubectl -n "$NS" rollout status deployment/higress-gateway --timeout=2m || echo "the gateway is not ready"
+          bash t/state.sh 7-filter-gone none
+
+      - name: The filter that names its hosts
+        run: |
+          kubectl apply -f out/named-hosts.yaml
+          read -ra named <<< "$NAMED"
+          bash t/state.sh 8-named-hosts "${named[@]}"
+
+      - name: The filter that names its hosts, and a restart of the gateway
+        run: |
+          kubectl -n "$NS" rollout restart deployment/higress-gateway
+          kubectl -n "$NS" rollout status deployment/higress-gateway --timeout=2m || echo "the new gateway is not ready"
+          read -ra named <<< "$NAMED"
+          bash t/state.sh 9-named-hosts-and-a-restart "${named[@]}"
+
+      - name: The filter is gone again
+        run: |
+          kubectl delete -f out/named-hosts.yaml
+          bash t/state.sh 10-filter-gone none
+
+      - name: No filter, but COMPLIANCE_POLICY=pqc
+        run: |
+          read -ra chart < t/chart
+          helm upgrade "$RELEASE" "${chart[@]}" --set higress-core.pilot.env.COMPLIANCE_POLICY=pqc
+          kubectl -n "$NS" rollout status deployment/higress-controller --timeout=5m || echo "the controller is not ready"
+          kubectl -n "$NS" rollout status deployment/higress-gateway --timeout=3m || echo "the gateway is not ready"
+          bash t/state.sh 11-policy-pqc all
 
       - name: Versions and what the logs say about it
         if: always()
@@ -243,16 +527,15 @@ jobs:
             kind version
             helm version --short
             docker run --rm "$OPENSSL" version
-            kubectl -n higress-system exec deployment/higress-gateway -c higress-gateway -- envoy --version
+            kubectl -n "$NS" exec deployment/higress-gateway -c higress-gateway -- envoy --version
             kubectl get pods -A -o wide
-            kubectl -n higress-system get pods -o jsonpath='{range .items[*].status.containerStatuses[*]}{.name}{"  "}{.imageID}{"\n"}{end}'
+            kubectl -n "$NS" get pods -o jsonpath='{range .items[*].status.containerStatuses[*]}{.name}{"  "}{.imageID}{"\n"}{end}'
             kubectl get events -A --field-selector type=Warning
-            kubectl -n higress-system describe pods | grep -E '^Name:|Image:|Reason:|Message:|Ready:|Restart Count:'
           } 2>&1 | tee out/versions.txt
           for part in higress-controller higress-gateway; do
-            kubectl -n higress-system logs "deployment/$part" --all-containers --tail=-1 > "t/$part.log" 2>&1
+            kubectl -n "$NS" logs "deployment/$part" --all-containers --tail=-1 > "t/$part.log" 2>&1
             echo "$part: $(wc -l < "t/$part.log") lines, of them:"
-            grep -iE 'ecdh|envoyfilter|tls-key-exchange|nack|reject|error adding' "t/$part.log" | cut -c1-400 | tail -40
+            grep -iE 'ecdh|envoyfilter|tls-key-exchange|nack|reject|error adding|compliance|No TLS certificates' "t/$part.log" | cut -c1-400 | tail -40
           done 2>&1 | tee out/logs.txt
           exit 0
 
@@ -260,17 +543,27 @@ jobs:
         if: always()
         run: |
           set +e
+          table() {
+            [ -s "out/$1.md" ] || return
+            printf '\n%s\n\n|' "$2"
+            shift 2
+            printf ' %s |' State "$@"
+            printf '\n|%s\n' "$(printf -- '---|%.0s' State "$@")"
+          }
           {
-            echo "### Higress $CHART, HTTPS port of the gateway"
-            printf '\n| State | Host | Client | TLS | Key exchange | Certificate |\n|---|---|---|---|---|---|\n'
-            cat out/openssl.md
-            printf '\n| State | Request | Answer |\n|---|---|---|\n'
-            cat out/curl.md
-            for state in before with after; do
-              printf '\nFilter chains, %s:\n```\n' "$state"
-              cat "out/$state/chains.txt"
-              printf '```\n'
-            done
+            echo "### Higress $CHART: release $RELEASE, namespace $NS, HTTP/3 $HTTP3"
+            table hosts "Port 443, asked with OpenSSL 3.5 and with curl:" Host "as it comes" "only X25519MLKEM768" "only X25519" "only TLS 1.2" Certificate "HTTPS answer"
+            cat out/hosts.md
+            table mutual "mutual.test, a client:" "without a certificate" "with one from a stranger" "with its own"
+            cat out/mutual.md 2> /dev/null
+            table http3 "HTTP/3 to example.test, asked with OpenSSL 3.5:" "as it comes" "only X25519MLKEM768" "only X25519"
+            cat out/http3.md 2> /dev/null
+            table port80 "Port 80:" example.test second.test
+            cat out/port80.md
+            printf '\nThe pods of the gateway:\n```\n'
+            cat out/pods.txt
+            printf '```\n\nFilter chains of the gateway:\n'
+            cat out/chains.md
           } 2>&1 | tee out/result.md
           cat out/result.md >> "$GITHUB_STEP_SUMMARY"
           exit 0
@@ -278,6 +571,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: higress-tls
+          name: ${{ matrix.name }}
           path: out
           retention-days: 30
