@@ -1,7 +1,8 @@
-// Second implementation of ECVRF (RFC 9381), to check ecvrf-p384.json. Written from the text of the RFCs, not from
-// make.py: the points go through crypto/elliptic, the rest is math/big and the hash functions of the standard library.
+// Second implementation of ECVRF (RFC 9381), to check ecvrf-p384.json and ecvrf-p521.json. Written from the text of the
+// RFCs, not from make.py: the points go through crypto/elliptic, the rest is math/big and the hash functions of the
+// standard library.
 //
-//	go run verify.go RFC_FOLDER ecvrf-p384.json
+//	go run verify.go RFC_FOLDER ecvrf-p384.json ecvrf-p521.json
 //
 // First it has to give back what RFC 9381, RFC 9380 and RFC 6979 print. Then it computes every value of the new vectors
 // again, from the secret key and from the proof, and tries changed proofs and keys, which all have to be refused.
@@ -84,6 +85,7 @@ type encoding struct {
 var (
 	p256NU = &encoding{"P256_XMD:SHA-256_SSWU_NU_", elliptic.P256(), sha256.New, 128, -10}    // [8.2]
 	p384NU = &encoding{"P384_XMD:SHA-384_SSWU_NU_", elliptic.P384(), sha512.New384, 192, -12} // [8.3]
+	p521NU = &encoding{"P521_XMD:SHA-512_SSWU_NU_", elliptic.P521(), sha512.New, 256, -4}     // [8.4]
 )
 
 // steps are the values on the way to H.
@@ -169,13 +171,15 @@ type suite struct {
 }
 
 var (
-	p256TAI  = &suite{"ECVRF-P256-SHA256-TAI", 0x01, elliptic.P256(), sha256.New, 16, nil}
-	p256SSWU = &suite{"ECVRF-P256-SHA256-SSWU", 0x02, elliptic.P256(), sha256.New, 16, p256NU}
-	p384TAI  = &suite{"ECVRF-P384-SHA384-TAI", 0x05, elliptic.P384(), sha512.New384, 24, nil}
-	p384SSWU = &suite{"ECVRF-P384-SHA384-SSWU", 0x06, elliptic.P384(), sha512.New384, 24, p384NU}
+	p256TAI   = &suite{"ECVRF-P256-SHA256-TAI", 0x01, elliptic.P256(), sha256.New, 16, nil}
+	p256SSWU  = &suite{"ECVRF-P256-SHA256-SSWU", 0x02, elliptic.P256(), sha256.New, 16, p256NU}
+	p384TAI   = &suite{"ECVRF-P384-SHA384-TAI", 0x05, elliptic.P384(), sha512.New384, 24, nil}
+	p384SSWU  = &suite{"ECVRF-P384-SHA384-SSWU", 0x06, elliptic.P384(), sha512.New384, 24, p384NU}
+	p521SSWU  = &suite{"ECVRF-P521-SHA512-SSWU", 0x07, elliptic.P521(), sha512.New, 33, p521NU}
+	p521with6 = &suite{"suite_string 0x06 instead", 0x06, elliptic.P521(), sha512.New, 33, p521NU}
 )
 
-// size is fLen and qLen, which are equal for both curves.
+// size is fLen and qLen, which are equal for all three curves.
 func (s *suite) size() int { return (s.curve.Params().BitSize + 7) / 8 }
 
 func (s *suite) pointToString(p point) []byte { // SEC 1 [2.3.3]
@@ -310,14 +314,19 @@ var plan = []group{
 	{"RFC 9381, B.2: 3 vectors of ECVRF-P256-SHA256-SSWU, all values", 3 * 12},
 	{"RFC 9380, J.1.2: 5 messages for P-256, u, Q and P", 5 * 5},
 	{"RFC 9380, J.2.2: 5 messages for P-384, u, Q and P", 5 * 5},
+	{"RFC 9380, J.3.2: 5 messages for P-521, u, Q and P", 5 * 5},
 	{"RFC 6979, A.2.5: P-256, public key, k and r of 10 signatures", 2 + 10*2},
 	{"RFC 6979, A.2.6: P-384, public key, k and r of 10 signatures", 2 + 10*2},
+	{"RFC 6979, A.2.7: P-521, public key, k and r of 10 signatures", 2 + 10*2},
 	{"ECVRF-P384-SHA384-TAI: 3 vectors, all values", 3 * 9},
 	{"ECVRF-P384-SHA384-SSWU: 3 vectors, all values", 3 * 13},
+	{"ECVRF-P521-SHA512-SSWU: 3 vectors, all values", 3 * 13},
 	{"ECVRF-P384-SHA384-TAI: 256 more proofs, one hash over all", 256 + 1},
 	{"ECVRF-P384-SHA384-SSWU: 256 more proofs, one hash over all", 256 + 1},
+	{"ECVRF-P521-SHA512-SSWU: 256 more proofs, one hash over all", 256 + 1},
 	{"ECVRF-P384-SHA384-TAI: refused", 3*18 + 1},
 	{"ECVRF-P384-SHA384-SSWU: refused", 3*18 + 1},
+	{"ECVRF-P521-SHA512-SSWU: refused", 3 * 21},
 }
 
 type tally struct {
@@ -367,13 +376,15 @@ func part(text, from, to string) string {
 	return text
 }
 
-// printed gives the hex digits after "label =", which may go on in the next lines.
+// printed gives the hex digits after "label =", which may go on in the next lines. A number with an odd count of digits,
+// as RFC 6979 prints them for P-521, gets a zero in front.
 func printed(text, label string) []byte {
 	m := regexp.MustCompile(`(?m)^ *` + regexp.QuoteMeta(label) + ` *=\s*((?:[0-9A-Fa-f]+\s+)+)`).FindStringSubmatch(text + "\n")
 	if m == nil {
 		return nil
 	}
-	return must(hex.DecodeString(strings.Join(strings.Fields(m[1]), "")))
+	digits := strings.Join(strings.Fields(m[1]), "")
+	return must(hex.DecodeString(strings.Repeat("0", len(digits)%2) + digits))
 }
 
 func checkRFC9381(t *tally, text string) {
@@ -410,14 +421,14 @@ func checkRFC9380(t *tally, text string) {
 	for _, c := range []struct {
 		e        *encoding
 		from, to string
-	}{{p256NU, "J.1.2.", "J.2."}, {p384NU, "J.2.2.", "J.3."}} {
+	}{{p256NU, "J.1.2.", "J.2."}, {p384NU, "J.2.2.", "J.3."}, {p521NU, "J.3.2.", "J.4."}} {
 		vectors := part(text, c.from, c.to)
 		dst := regexp.MustCompile(`(?m)^ +dst += (\S+)$`).FindStringSubmatch(vectors)[1]
 		for _, block := range regexp.MustCompile(`(?m)^ +msg +=`).Split(vectors, -1)[1:] {
 			msg, values, _ := strings.Cut(block, "P.x")
 			q, way := c.e.encodeToCurve([]byte(strings.Join(strings.Fields(msg), "")), []byte(dst))
 			for label, n := range map[string]*big.Int{"P.x": q.x, "P.y": q.y, "u[0]": way.u, "Q.x": way.q.x, "Q.y": way.q.y} {
-				t.equal("RFC 9380, "+c.from[:5], label, i2osp(n, c.e.curve.Params().BitSize/8), printed("P.x"+values, label))
+				t.equal("RFC 9380, "+c.from[:5], label, i2osp(n, (c.e.curve.Params().BitSize+7)/8), printed("P.x"+values, label))
 			}
 		}
 	}
@@ -428,7 +439,7 @@ func checkRFC6979(t *tally, text string) {
 	for _, c := range []struct {
 		s        *suite
 		from, to string
-	}{{p256TAI, "A.2.5.", "A.2.6."}, {p384TAI, "A.2.6.", "A.2.7."}} {
+	}{{p256TAI, "A.2.5.", "A.2.6."}, {p384TAI, "A.2.6.", "A.2.7."}, {p521SSWU, "A.2.7.", "A.2.8."}} {
 		group, q, keys := "RFC 6979, "+c.from[:5], c.s.curve.Params().N, part(text, c.from, c.to)
 		x := os2ip(printed(keys, "x"))
 		public := c.s.mult(x, c.s.generator())
@@ -461,6 +472,7 @@ type document struct {
 		More    struct {
 			Count  int    `json:"count"`
 			SHA384 octets `json:"sha384"`
+			SHA512 octets `json:"sha512"`
 		} `json:"more_cases"`
 	} `json:"suites"`
 }
@@ -511,14 +523,22 @@ func checkVectors(t *tally, s *suite, vectors []vector) {
 	}
 }
 
-// checkMore makes the keys and inputs of the rule that stands in the JSON file.
-func checkMore(t *tally, s *suite, count int, want []byte) {
-	group, all := s.name+": 256 more", sha512.New384()
+// checkMore makes the keys and inputs of the rule that stands in the JSON file. For P-384 a hash gives the keys, for
+// P-521 they are those of the first and the third vector in turn.
+func checkMore(t *tally, s *suite, vectors []vector, count int, want []byte) {
+	group, all := s.name+": 256 more", s.newHash()
 	for i := range count {
 		number := []byte{byte(i >> 8), byte(i)}
-		x := os2ip(digest(sha512.New384(), []byte("ECVRF test key"), number))
+		x := os2ip(digest(s.newHash(), []byte("ECVRF test key"), number))
 		x.Mod(x, s.curve.Params().N)
-		alpha := digest(sha512.New384(), []byte("ECVRF test alpha"), number)[:i%49]
+		if s == p521SSWU {
+			if len(vectors) != 3 {
+				return
+			}
+			x = os2ip(vectors[2*(i%2)].SK)
+		}
+		hashed := digest(s.newHash(), []byte("ECVRF test alpha"), number)
+		alpha := hashed[:i%(len(hashed)+1)]
 		got := s.prove(x, alpha, nil)
 		beta, err := s.verify(got.pk, alpha, got.pi)
 		t.check(group, fmt.Sprintf("verify, case %d", i), err == nil && bytes.Equal(beta, got.beta))
@@ -533,6 +553,7 @@ func checkRefused(t *tally, s, other *suite, vectors []vector) {
 	compressed := func(x *big.Int) []byte { return append([]byte{0x02}, i2osp(x, n)...) }
 	onCurve := func(x *big.Int) bool { _, valid := s.stringToPoint(compressed(x)); return valid }
 	one := big.NewInt(1)
+	room := p.BitLen() < 8*n-1 // for P-521, 66 octets hold every number + p or + q too
 
 	try := func(name string, pk, alpha, pi []byte, want error) {
 		beta, err := s.verify(pk, alpha, pi)
@@ -578,10 +599,20 @@ func checkRefused(t *tally, s, other *suite, vectors []vector) {
 
 		try("pi without its last octet", v.PK, v.Alpha, v.Pi[:len(v.Pi)-1], errLength)
 		try("pi with one octet more", v.PK, v.Alpha, append(slices.Clone(v.Pi), 0), errLength)
+
+		if room {
+			plus := func(b []byte, m *big.Int) []byte { return i2osp(new(big.Int).Add(os2ip(b), m), n) }
+			try("s + q", v.PK, v.Alpha, slices.Concat(gamma, c, plus(sString, q)), errS)
+			try("Gamma with its own x + p", v.PK, v.Alpha, slices.Concat(gamma[:1], plus(gamma[1:], p), c, sString), errGamma)
+			try("the key with its own x + p", slices.Concat(v.PK[:1], plus(v.PK[1:], p)), v.Alpha, v.Pi, errKey)
+		}
+	}
+	if room {
+		return
 	}
 
-	// s + q leaves U and V as they are, so only the check "s >= q" [5.4.4, step 8] can refuse it. It has room in
-	// qLen octets only when s is very small, which a secret key of 1 and a small nonce give after a few tries.
+	// s + q leaves U and V as they are, so only the check "s >= q" [5.4.4, step 8] can refuse it. For P-384 it has room
+	// in qLen octets only when s is very small, which a secret key of 1 and a small nonce give after a few tries.
 	limit := new(big.Int).Lsh(one, uint(8*n))
 	for k := int64(1); k < 1000; k++ {
 		good := s.prove(one, []byte("sample"), big.NewInt(k))
@@ -594,8 +625,8 @@ func checkRefused(t *tally, s, other *suite, vectors []vector) {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Println("usage: go run verify.go RFC_FOLDER ecvrf-p384.json")
+	if len(os.Args) != 4 {
+		fmt.Println("usage: go run verify.go RFC_FOLDER ecvrf-p384.json ecvrf-p521.json")
 		os.Exit(2)
 	}
 	rfc := func(name string) string { return string(must(os.ReadFile(filepath.Join(os.Args[1], name)))) }
@@ -605,22 +636,28 @@ func main() {
 	checkRFC9380(t, rfc("rfc9380.txt"))
 	checkRFC6979(t, rfc("rfc6979.txt"))
 
-	var file document
-	if err := json.Unmarshal(must(os.ReadFile(os.Args[2])), &file); err != nil {
-		fmt.Println(err)
-		os.Exit(1)
-	}
-	suites := []*suite{p384TAI, p384SSWU}
-	for i, s := range suites {
-		if i >= len(file.Suites) || file.Suites[i].Name != s.name || !bytes.Equal(file.Suites[i].Octet, []byte{s.octet}) {
-			fmt.Println("not in the file:", s.name)
+	for _, f := range []struct {
+		path          string
+		suites, other []*suite // proofs of the other suite have to be refused
+	}{
+		{os.Args[2], []*suite{p384TAI, p384SSWU}, []*suite{p384SSWU, p384TAI}},
+		{os.Args[3], []*suite{p521SSWU}, []*suite{p521with6}},
+	} {
+		var file document
+		if err := json.Unmarshal(must(os.ReadFile(f.path)), &file); err != nil {
+			fmt.Println(err)
 			os.Exit(1)
 		}
-		checkVectors(t, s, file.Suites[i].Vectors)
-		checkMore(t, s, file.Suites[i].More.Count, file.Suites[i].More.SHA384)
-	}
-	for i, s := range suites {
-		checkRefused(t, s, suites[1-i], file.Suites[i].Vectors)
+		for i, s := range f.suites {
+			if len(file.Suites) != len(f.suites) || file.Suites[i].Name != s.name || !bytes.Equal(file.Suites[i].Octet, []byte{s.octet}) {
+				fmt.Println(f.path, "does not have the suite", s.name)
+				os.Exit(1)
+			}
+			vectors, more := file.Suites[i].Vectors, file.Suites[i].More
+			checkVectors(t, s, vectors)
+			checkMore(t, s, vectors, more.Count, map[int][]byte{48: more.SHA384, 64: more.SHA512}[s.newHash().Size()])
+			checkRefused(t, s, f.other[i], vectors)
+		}
 	}
 
 	if !t.print() {

@@ -1,5 +1,5 @@
 # Do two programs, written separately from the text of the RFCs, agree about the test vectors for an ECVRF (RFC 9381)
-# with P-384? README.md says which file does what.
+# with P-384 and P-521? README.md says which file does what.
 name: vrf-p384
 
 on:
@@ -44,15 +44,14 @@ jobs:
         run: |
           mkdir made
           python3 -I make.py rfc made | tee -a "$GITHUB_STEP_SUMMARY"
-          cmp made/ecvrf-p384.json ecvrf-p384.json
-          cmp made/ecvrf-p384.txt ecvrf-p384.txt
-          printf '\nThe two files it made are those of this branch, byte for byte.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in ecvrf-p384.json ecvrf-p384.txt ecvrf-p521.json ecvrf-p521.txt; do cmp "made/$f" "$f"; done
+          printf '\nThe four files it made are those of this branch, byte for byte.\n\n' | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: verify.go gives back the published values and checks the vectors
         if: always()
         run: |
           go vet verify.go
-          go run verify.go rfc ecvrf-p384.json | tee -a "$GITHUB_STEP_SUMMARY"
+          go run verify.go rfc ecvrf-p384.json ecvrf-p521.json | tee -a "$GITHUB_STEP_SUMMARY"
 
       # A check that cannot fail shows nothing. So one value is changed, then one example is left out, and each program
       # has to end red and name the reason.
@@ -60,17 +59,21 @@ jobs:
         run: |
           cp -r rfc changed
           sed -i 's/a3ad7b0ef73d8fc6/a3ad7b0ef73d8fc7/' changed/rfc9381.txt
-          jq '.suites[0].vectors[0].beta |= sub("^e"; "f")' ecvrf-p384.json > changed/vectors.json
+          jq '.suites[0].vectors[0].beta |= sub("^e"; "f")' ecvrf-p384.json > changed/ecvrf-p384.json
+          jq '.suites[0].vectors[0].beta |= sub("^e"; "f")' ecvrf-p521.json > changed/ecvrf-p521.json
           cp -r rfc missing
           sed -i '/^   Example 12:$/,/^B\.2\./{/^B\.2\./!d}' missing/rfc9381.txt
-          jq 'del(.suites[1].vectors[1])' ecvrf-p384.json > missing/vectors.json
+          jq 'del(.suites[1].vectors[1])' ecvrf-p384.json > missing/ecvrf-p384.json
+          jq 'del(.suites[0].vectors[1])' ecvrf-p521.json > missing/ecvrf-p521.json
 
           red() {
             if "${@:2}" > log.txt 2>&1; then echo "This run had to fail: ${*:2}"; exit 1; fi
             grep -F -- "$1" log.txt
           }
-          red 'RFC 9381, B.1, beta: got' python3 -I make.py changed changed
-          red '| 27 | 18 |' python3 -I make.py missing missing
-          red 'beta is e42c' go run verify.go rfc changed/vectors.json
-          red '| 39 | 26 |' go run verify.go rfc missing/vectors.json
+          red 'RFC 9381, B.1, beta: got' python3 -I make.py changed made
+          red 'ECVRF-P256-SHA256-TAI, all values | 27 | 18 |' python3 -I make.py missing made
+          red 'ECVRF-P384-SHA384-TAI: 3 vectors: beta is e42c' go run verify.go rfc changed/ecvrf-p384.json ecvrf-p521.json
+          red 'ECVRF-P521-SHA512-SSWU: 3 vectors: beta is eb69' go run verify.go rfc ecvrf-p384.json changed/ecvrf-p521.json
+          red 'ECVRF-P384-SHA384-SSWU: 3 vectors, all values | 39 | 26 |' go run verify.go rfc missing/ecvrf-p384.json ecvrf-p521.json
+          red 'ECVRF-P521-SHA512-SSWU: 3 vectors, all values | 39 | 26 |' go run verify.go rfc ecvrf-p384.json missing/ecvrf-p521.json
           printf '\nWith one value changed, and with one example left out, both programs failed, as they have to.\n' | tee -a "$GITHUB_STEP_SUMMARY"

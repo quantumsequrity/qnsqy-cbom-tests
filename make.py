@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""ECVRF (RFC 9381) with P-384: test vectors for the suites ECVRF-P384-SHA384-TAI and ECVRF-P384-SHA384-SSWU.
+"""ECVRF (RFC 9381) with P-384 and P-521: test vectors for ECVRF-P384-SHA384-TAI, ECVRF-P384-SHA384-SSWU and
+ECVRF-P521-SHA512-SSWU.
 
   python3 make.py RFC_FOLDER OUT_FOLDER
 
 RFC_FOLDER holds rfc6979.txt, rfc9380.txt and rfc9381.txt. The same code first has to give back what these three
-print for P-256 and P-384. Only then it writes ecvrf-p384.json and ecvrf-p384.txt into OUT_FOLDER.
+print for P-256, P-384 and P-521. Only then it writes ecvrf-p384 and ecvrf-p521, each as .json and .txt, into OUT_FOLDER.
 
 Names of functions are those of RFC 9381, numbers in brackets are sections. Every key here is a public test value.
 Not for real keys: nothing here runs in constant time.
@@ -44,7 +45,7 @@ class Curve:
         return pow(v, (self.p - 1) // 2, self.p) in (0, 1)
 
     def sqrt(self, v):
-        return pow(v, (self.p + 1) // 4, self.p)  # p = 3 mod 4 for both curves
+        return pow(v, (self.p + 1) // 4, self.p)  # p = 3 mod 4 for all three curves
 
     def add(self, P, Q):
         if P is None:
@@ -105,6 +106,14 @@ P384 = Curve(
     0xAA87CA22BE8B05378EB1C71EF320AD746E1D3B628BA79B9859F741E082542A385502F25DBF55296C3A545E3872760AB7,
     0x3617DE4A96262C6F5D9E98BF9292DC29F8F41DBD289A147CE9DA3113B5F0B8C00A60B1CE1D7E819D7A431D7C90EA0E5F,
 )
+P521 = Curve(
+    "P-521",
+    2**521 - 1,
+    0x51953EB9618E1C9A1F929A21A0B68540EEA2DA725B99B315F3B8B489918EF109E156193951EC7E937B1652C0BD3BB1BF073573DF883D2C34F1EF451FD46B503F00,
+    0x1FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409,
+    0xC6858E06B70404E9CD9E3ECB662395B4429C648139053FB521F828AF606B4D3DBAA14B5E77EFE75928FE1DC127A2FFA8DE3348B3C1856A429BF97E7E31C2E5BD66,
+    0x11839296A789A3BC0045C8A5FB42C7D1BD998F54449579B446817AFBD17273E662C97EE72995EF42640C550B9013FAD0761353C7086A272C24088BE94769FD16650,
+)
 
 
 # --- RFC 6979, 3.2 -----------------------------------------------------------------------------------------------
@@ -142,7 +151,7 @@ def nonce_rfc6979(q, hash_name, x, m):
         V = mac(K, V)
 
 
-# --- RFC 9380: encode_to_curve for the suites P256_XMD:SHA-256_SSWU_NU_ and P384_XMD:SHA-384_SSWU_NU_ --------------
+# --- RFC 9380: encode_to_curve for the suites with SSWU and NU of P-256, P-384 and P-521 ---------------------------
 
 class HashToCurve:
     def __init__(self, suite_id, curve, hash_name, k, Z):
@@ -188,6 +197,7 @@ class HashToCurve:
 
 H2C_P256 = HashToCurve("P256_XMD:SHA-256_SSWU_NU_", P256, "sha256", 128, -10)  # [8.2]
 H2C_P384 = HashToCurve("P384_XMD:SHA-384_SSWU_NU_", P384, "sha384", 192, -12)  # [8.3]
+H2C_P521 = HashToCurve("P521_XMD:SHA-512_SSWU_NU_", P521, "sha512", 256, -4)  # [8.4]
 
 
 # --- RFC 9381, 5 --------------------------------------------------------------------------------------------------
@@ -196,6 +206,8 @@ class Suite:
     def __init__(self, name, suite_string, curve, hash_name, c_len, h2c=None):
         self.name, self.suite_string, self.curve = name, suite_string, curve
         self.hash_name, self.c_len, self.h2c = hash_name, c_len, h2c
+        self.h_len = hashlib.new(hash_name).digest_size
+        assert h2c or self.h_len >= curve.f_len  # [5.4.1.1], so there is no TAI suite with P-521 and SHA-512
         self.pi_len = curve.pt_len + c_len + curve.q_len
 
     def hash(self, data):
@@ -263,6 +275,7 @@ P256_TAI = Suite("ECVRF-P256-SHA256-TAI", b"\1", P256, "sha256", 16)
 P256_SSWU = Suite("ECVRF-P256-SHA256-SSWU", b"\2", P256, "sha256", 16, H2C_P256)
 P384_TAI = Suite("ECVRF-P384-SHA384-TAI", b"\5", P384, "sha384", 24)
 P384_SSWU = Suite("ECVRF-P384-SHA384-SSWU", b"\6", P384, "sha384", 24, H2C_P384)
+P521_SSWU = Suite("ECVRF-P521-SHA512-SSWU", b"\7", P521, "sha512", 33, H2C_P521)
 
 
 # --- What the RFCs print ------------------------------------------------------------------------------------------
@@ -270,15 +283,20 @@ P384_SSWU = Suite("ECVRF-P384-SHA384-SSWU", b"\6", P384, "sha384", 24, H2C_P384)
 PLAN = {
     "RFC 6979, A.2.5: P-256, public key, k and r of 10 signatures": 2 + 10 * 2,
     "RFC 6979, A.2.6: P-384, public key, k and r of 10 signatures": 2 + 10 * 2,
+    "RFC 6979, A.2.7: P-521, public key, k and r of 10 signatures": 2 + 10 * 2,
     "RFC 9380, J.1.2: 5 messages for P-256, u, Q and P": 5 * 5,
     "RFC 9380, J.2.2: 5 messages for P-384, u, Q and P": 5 * 5,
+    "RFC 9380, J.3.2: 5 messages for P-521, u, Q and P": 5 * 5,
     "RFC 9381, B.1: 3 vectors of ECVRF-P256-SHA256-TAI, all values": 3 * 9,
     "RFC 9381, B.2: 3 vectors of ECVRF-P256-SHA256-SSWU, all values": 3 * 12,
     "NIST, ECDSA with P-384: public key": 1,
+    "NIST, ECDSA with P-521: public key": 1,
     "ECVRF-P384-SHA384-TAI: 3 proofs accepted": 3,
     "ECVRF-P384-SHA384-SSWU: 3 proofs accepted": 3,
+    "ECVRF-P521-SHA512-SSWU: 3 proofs accepted": 3,
     "ECVRF-P384-SHA384-TAI: refused": 3 * 18 + 1,
     "ECVRF-P384-SHA384-SSWU: refused": 3 * 18 + 1,
+    "ECVRF-P521-SHA512-SSWU: refused": 3 * 21,
 }
 
 
@@ -316,7 +334,8 @@ def value(lines, label):
                 if not re.fullmatch(r"[0-9A-Fa-f]+", more.strip()):
                     break
                 parts.append(more.strip())
-            return bytes.fromhex("".join(parts))
+            digits = "".join(parts)
+            return bytes.fromhex("0" * (len(digits) % 2) + digits)  # RFC 6979 prints 131 digits for P-521
     sys.exit(f"{label} not found")
 
 
@@ -347,7 +366,7 @@ def check_rfc9381(text, check):
 
 
 def check_rfc9380(text, check):
-    for h2c, heading, end in ((H2C_P256, "J.1.2.", "J.2."), (H2C_P384, "J.2.2.", "J.3.")):
+    for h2c, heading, end in ((H2C_P256, "J.1.2.", "J.2."), (H2C_P384, "J.2.2.", "J.3."), (H2C_P521, "J.3.2.", "J.4.")):
         fields = []
         for line in section(text, heading, end)[2:]:
             new = re.match(r"   (\S+) += ?(.*)", line)
@@ -367,7 +386,7 @@ def check_rfc9380(text, check):
 
 def check_rfc6979(text, check):
     text = re.sub(r"\n+Pornin +Informational +\[Page \d+\]\n\f?\n*RFC 6979 .*\n+", "\n\n", text)
-    for E, heading, end in ((P256, "A.2.5.", "A.2.6."), (P384, "A.2.6.", "A.2.7.")):
+    for E, heading, end in ((P256, "A.2.5.", "A.2.6."), (P384, "A.2.6.", "A.2.7."), (P521, "A.2.7.", "A.2.8.")):
         where = "RFC 6979, " + heading[:-1]
         lines = section(text, heading, end)
         x = os2ip(value(lines, "x"))
@@ -386,31 +405,52 @@ def check_rfc6979(text, check):
 
 # --- The new vectors ----------------------------------------------------------------------------------------------
 
-RFC6979_KEY = 0x6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5
-# D, Q_x and Q_y of SOURCE_2
-NIST_KEY = 0xF92C02ED629E4B48C0584B1C6CE3A3E3B4FAAE4AFC6ACB0455E73DFC392E6A0AE393A8565E6B9714D1224B57D83F8A08
-NIST_QX = 0x3BF701BC9E9D36B4D5F1455343F09126F2564390F2B487365071243C61E6471FB9D2AB74657B82F9086489D9EF0F5CB5
-NIST_QY = 0xD1A358EAFBF952E68D533855CCBDAA6FF75B137A5101443199325583552A6295FFE5382D00CFCDA30344A9B5B68DB855
-SOURCE_1 = "RFC 6979, Appendix A.2.6"
-SOURCE_2 = ("NIST, Examples with Intermediate Values, ECDSA, P-384 with SHA-384, value D, https://csrc.nist.gov/CSRC/media/"
-            "Projects/Cryptographic-Standards-and-Guidelines/documents/examples/P384_SHA384.pdf")
-CASES = (
-    (RFC6979_KEY, SOURCE_1, b"sample"),
-    (RFC6979_KEY, SOURCE_1, b"test"),
-    (NIST_KEY, SOURCE_2, b"Example using ECDSA key from Appendix L.4.2 of ANSI.X9-62-2005"),
+EXAMPLES = "https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Standards-and-Guidelines/documents/examples/"
+SAMPLE, TEST, LONG = b"sample", b"test", b"Example using ECDSA key from Appendix L.4.2 of ANSI.X9-62-2005"
+
+
+class Keys:
+    """Two published test keys for a curve: x of RFC 6979, and D of NIST's ECDSA example, whose public key is known too."""
+
+    def __init__(self, curve, hash_name, appendix, x, d, qx, qy):
+        self.curve, self.name, self.appendix, self.d, self.Q = curve, f"{curve.name} with {hash_name}", appendix, d, (qx, qy)
+        file = curve.name.replace("-", "") + "_" + hash_name.replace("-", "") + ".pdf"
+        rfc = f"RFC 6979, Appendix {appendix}"
+        nist = f"NIST, Examples with Intermediate Values, ECDSA, {self.name}, value D, {EXAMPLES}{file}"
+        self.cases = ((x, rfc, SAMPLE), (x, rfc, TEST), (d, nist, LONG))
+
+
+KEYS_P384 = Keys(
+    P384, "SHA-384", "A.2.6",
+    0x6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5,
+    0xF92C02ED629E4B48C0584B1C6CE3A3E3B4FAAE4AFC6ACB0455E73DFC392E6A0AE393A8565E6B9714D1224B57D83F8A08,
+    0x3BF701BC9E9D36B4D5F1455343F09126F2564390F2B487365071243C61E6471FB9D2AB74657B82F9086489D9EF0F5CB5,
+    0xD1A358EAFBF952E68D533855CCBDAA6FF75B137A5101443199325583552A6295FFE5382D00CFCDA30344A9B5B68DB855,
+)
+KEYS_P521 = Keys(
+    P521, "SHA-512", "A.2.7",
+    0x0FAD06DAA62BA3B25D2FB40133DA757205DE67F5BB0018FEE8C86E1B68C7E75CAA896EB32F1F47C70855836A6D16FCC1466F6D8FBEC67DB89EC0C08B0E996B83538,
+    0x100085F47B8E1B8B11B7EB33028C0B2888E304BFC98501955B45BBA1478DC184EEEDF09B86A5F7C21994406072787205E69A63709FE35AA93BA333514B24F961722,
+    0x98E91EEF9A68452822309C52FAB453F5F117C1DA8ED796B255E9AB8F6410CCA16E59DF403A6BDC6CA467A37056B1E54B3005D8AC030DECFEB68DF18B171885D5C4,
+    0x164350C321AECFC1CCA1BA4364C9B15656150B4B78D6A48D7D28E7F31985EF17BE8554376B72900712C4B83AD668327231526E313F5F092999A4632FD50D946BC2E,
 )
 MORE = 256
 
 
-def more_cases(suite):
-    """MORE proofs with derived keys and inputs. Only one hash value over all of them goes into the file."""
-    total = hashlib.sha384()
+def more_cases(suite, keys):
+    """MORE proofs, so that rare forms such as leading zeros are met too. Only one hash value over all of them goes into
+    the file, with the rule for keys and inputs."""
+    def H(data):
+        return hashlib.new(suite.hash_name, data).digest()
+
+    total = b""
     for i in range(MORE):
-        x = os2ip(hashlib.sha384(b"ECVRF test key" + i2osp(i, 2)).digest()) % suite.curve.q
-        alpha = hashlib.sha384(b"ECVRF test alpha" + i2osp(i, 2)).digest()[: i % 49]
-        got = suite.prove(x, alpha)
-        total.update(got["PK"] + got["pi"] + got["beta"])
-    return total.digest()
+        x = os2ip(H(b"ECVRF test key" + i2osp(i, 2))) % suite.curve.q
+        if suite.curve is P521:
+            x = keys.cases[2 * (i % 2)][0]
+        got = suite.prove(x, H(b"ECVRF test alpha" + i2osp(i, 2))[: i % (suite.h_len + 1)])
+        total += got["PK"] + got["pi"] + got["beta"]
+    return H(total)
 
 
 def refusals(suite, other, vector, other_key):
@@ -427,7 +467,7 @@ def refusals(suite, other, vector, other_key):
     def flip(octets):
         return octets[:-1] + bytes([octets[-1] ^ 1])
 
-    return [
+    cases = [
         ("alpha, last bit changed", PK, flip(alpha), pi, "c"),
         ("alpha, one octet more", PK, alpha + b"\0", pi, "c"),
         ("Gamma, the negative point", PK, alpha, flip(Gamma[:1]) + Gamma[1:] + c + s, "c"),
@@ -445,12 +485,24 @@ def refusals(suite, other, vector, other_key):
         ("key at infinity, one zero octet", b"\0", alpha, pi, "validate_key"),
         ("pi, one octet less", PK, alpha, pi[:-1], "length"),
         ("pi, one octet more", PK, alpha, pi + b"\0", "length"),
-        ("proof of the other suite", PK, alpha, other.prove(os2ip(vector["SK"]), alpha)["pi"], "c"),
+        ("proof with another suite_string", PK, alpha, other.prove(os2ip(vector["SK"]), alpha)["pi"], "c"),
     ]
+    if has_room(E):
+        cases += [
+            ("s + q", PK, alpha, Gamma + c + i2osp(os2ip(s) + E.q, E.q_len), "s"),
+            ("Gamma, its own x + p", PK, alpha, Gamma[:1] + i2osp(os2ip(Gamma[1:]) + E.p, E.f_len) + c + s, "Gamma"),
+            ("key, its own x + p", PK[:1] + i2osp(os2ip(PK[1:]) + E.p, E.f_len), alpha, pi, "key"),
+        ]
+    return cases
+
+
+def has_room(E):
+    """For P-521 every number + p or + q still fits into the 66 octets. For P-256 and P-384 hardly any does."""
+    return 2 * E.p < 1 << 8 * E.f_len
 
 
 def s_plus_q(suite):
-    """A good proof whose s is so small that s + q still fits into qLen octets: x = 1 and a small nonce.
+    """For P-384: a good proof whose s is so small that s + q fits into qLen octets, from x = 1 and a small nonce.
     With s + q the equations hold as before, so only the check of s in ECVRF_decode_proof can refuse it."""
     E, alpha = suite.curve, b"sample"
     for k in range(1, 1000):
@@ -468,13 +520,14 @@ def check_new(suite, other, vectors, check):
         other_key = next(k for k in keys if k != v["PK"])
         for name, PK, alpha, pi, step in refusals(suite, other, v, other_key):
             check.equal(f"{suite.name}: refused", name, suite.verify(PK, alpha, pi), (INVALID, step))
-    name, PK, alpha, pi, step = s_plus_q(suite)
-    check.equal(f"{suite.name}: refused", name, suite.verify(PK, alpha, pi), (INVALID, step))
+    if not has_room(suite.curve):
+        name, PK, alpha, pi, step = s_plus_q(suite)
+        check.equal(f"{suite.name}: refused", name, suite.verify(PK, alpha, pi), (INVALID, step))
 
 
 # --- Output -------------------------------------------------------------------------------------------------------
 
-def as_json(suite, vectors, more):
+def as_json(suite, keys, vectors):
     E = suite.curve
 
     def plain(v):
@@ -487,20 +540,21 @@ def as_json(suite, vectors, more):
         return v
 
     return {
-        "suite": suite.name, "suite_string": suite.suite_string.hex(), "group": E.name, "hash": "SHA-384",
-        "fLen": E.f_len, "qLen": E.q_len, "ptLen": E.pt_len, "cLen": suite.c_len, "hLen": 48, "cofactor": 1,
+        "suite": suite.name, "suite_string": suite.suite_string.hex(), "group": E.name,
+        "hash": suite.hash_name.replace("sha", "SHA-"), "fLen": E.f_len, "qLen": E.q_len, "ptLen": E.pt_len,
+        "cLen": suite.c_len, "hLen": suite.h_len, "cofactor": 1,
         "encode_to_curve": suite.h2c.suite_id if suite.h2c else "try_and_increment",
         "vectors": [{"SK_source": source,
                      **{name: v[name] if name == "ctr" else plain(v[name]) for name in v}}
-                    for (_, source, _), v in zip(CASES, vectors)],
-        "more_cases": {"count": MORE, "sha384": more.hex()},
+                    for (_, source, _), v in zip(keys.cases, vectors)],
+        "more_cases": {"count": MORE, suite.hash_name: more_cases(suite, keys).hex()},
     }
 
 
-def as_text(suite, vectors, first):
+def as_text(suite, keys, vectors, first):
     """The look of RFC 9381, Appendix B."""
     out = [suite.name, "", f"The example secret keys and messages in Examples {first} and {first + 1} are taken from "
-           "Appendix A.2.6 of [RFC6979].", ""]
+           f"Appendix {keys.appendix} of [RFC6979].", ""]
 
     def show(label, octets):
         text = octets.hex()
@@ -516,8 +570,9 @@ def as_text(suite, vectors, first):
 
     for n, v in enumerate(vectors, first):
         if n == first + 2:
-            out += [f"The example secret key in Example {n} is the key D of NIST's example of ECDSA with P-384 and SHA-384 "
-                    "[ECDSA-P384]. The message is that of Examples 12 and 15 of [RFC9381].", ""]
+            out += [f"The example secret key in Example {n} is the key D of NIST's example of ECDSA with "
+                    f"{keys.name.replace('with', 'and')} [ECDSA-{suite.curve.name.replace('-', '')}]. The message is that of "
+                    "Examples 12 and 15 of [RFC9381].", ""]
         out += [f"Example {n}:", ""]
         show("SK = x", v["SK"])
         show("PK", v["PK"])
@@ -525,8 +580,8 @@ def as_text(suite, vectors, first):
         show_inline("alpha", v["alpha"], f'({len(v["alpha"])} bytes; ASCII "{ascii_text}")')
         if suite.h2c:
             show_inline("In SSWU: uniform_bytes", v["uniform_bytes"])
-            show("In SSWU: u", i2osp(v["u"], 48))
-            show("In SSWU: x1", i2osp(v["x1"], 48))
+            show("In SSWU: u", i2osp(v["u"], suite.curve.f_len))
+            show("In SSWU: x1", i2osp(v["x1"], suite.curve.f_len))
             out.append(f"In SSWU: gx1 is a {'square' if v['gx1_is_square'] else 'nonsquare'}")
         else:
             out.append(f"try_and_increment succeeded on ctr = {v['ctr']}")
@@ -543,30 +598,38 @@ def as_text(suite, vectors, first):
     return "\n".join("   " + line if line else "" for line in lines)
 
 
+def write(path, keys, suites, first, check, description, rule):
+    made = [(suite, [suite.prove(x, alpha) for x, _, alpha in keys.cases], other) for suite, other in suites]
+    for suite, vectors, other in made:
+        check_new(suite, other, vectors, check)
+    document = {"description": description, "more_cases_rule": rule,
+                "suites": [as_json(suite, keys, vectors) for suite, vectors, _ in made]}
+    path.with_suffix(".json").write_text(json.dumps(document, indent=2) + "\n")
+    texts = [as_text(suite, keys, vectors, first + 3 * n) for n, (suite, vectors, _) in enumerate(made)]
+    path.with_suffix(".txt").write_text("\n\n".join(texts))
+
+
 def main():
     rfcs, out = map(Path, sys.argv[1:3])
     check = Check()
     check_rfc6979((rfcs / "rfc6979.txt").read_text(), check)
     check_rfc9380((rfcs / "rfc9380.txt").read_text(), check)
     check_rfc9381((rfcs / "rfc9381.txt").read_text(), check)
-    check.equal("NIST", "public key", P384.mul(NIST_KEY, P384.B), (NIST_QX, NIST_QY))
+    for keys in (KEYS_P384, KEYS_P521):
+        check.equal(f"NIST, ECDSA with {keys.curve.name}", "public key", keys.curve.mul(keys.d, keys.curve.B), keys.Q)
 
-    made = {}
-    for suite, other in ((P384_TAI, P384_SSWU), (P384_SSWU, P384_TAI)):
-        made[suite] = [suite.prove(x, alpha) for x, _, alpha in CASES]
-        check_new(suite, other, made[suite], check)
-
-    document = {
-        "description": "Test vectors for two proposed ECVRF ciphersuites (RFC 9381) with P-384. The values of "
-                       "suite_string are placeholders. All keys are public test values.",
-        "more_cases_rule": "Case i, from 0 to count - 1: SK = SHA-384(\"ECVRF test key\" || I2OSP(i, 2)) mod q, alpha = the first "
-                "(i mod 49) octets of SHA-384(\"ECVRF test alpha\" || I2OSP(i, 2)). The value is SHA-384 over "
-                "PK || pi || beta of all cases, one after the other.",
-        "suites": [as_json(suite, vectors, more_cases(suite)) for suite, vectors in made.items()],
-    }
-    (out / "ecvrf-p384.json").write_text(json.dumps(document, indent=2) + "\n")
-    text = [as_text(suite, vectors, 1 + 3 * n) for n, (suite, vectors) in enumerate(made.items())]
-    (out / "ecvrf-p384.txt").write_text("\n\n".join(text))
+    rule = ("The value is {0} over PK || pi || beta of all cases, one after the other.")
+    write(out / "ecvrf-p384", KEYS_P384, ((P384_TAI, P384_SSWU), (P384_SSWU, P384_TAI)), 1, check,
+          "Test vectors for two proposed ECVRF ciphersuites (RFC 9381) with P-384. The values of suite_string are "
+          "placeholders. All keys are public test values.",
+          'Case i, from 0 to count - 1: SK = SHA-384("ECVRF test key" || I2OSP(i, 2)) mod q, alpha = the first (i mod 49) '
+          'octets of SHA-384("ECVRF test alpha" || I2OSP(i, 2)). ' + rule.format("SHA-384"))
+    other = Suite("suite_string 0x06 instead of 0x07", b"\6", P521, "sha512", 33, H2C_P521)
+    write(out / "ecvrf-p521", KEYS_P521, ((P521_SSWU, other),), 7, check,
+          "Test vectors for a proposed ECVRF ciphersuite (RFC 9381) with P-521. The value of suite_string is a "
+          "placeholder. All keys are public test values.",
+          "Case i, from 0 to count - 1: SK is that of the first vector when i is even and that of the third when i is odd, "
+          'alpha = the first (i mod 65) octets of SHA-512("ECVRF test alpha" || I2OSP(i, 2)). ' + rule.format("SHA-512"))
     check.finish()
 
 
