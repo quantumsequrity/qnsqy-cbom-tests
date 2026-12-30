@@ -220,7 +220,7 @@ def draft_vectors(markdown):
 def rfc_vectors(text):
     """Sections 7.4 and 7.5 of RFC 8032, without the lines between two pages."""
     text = text.split("\n7.4.  Test Vectors for Ed448\n")[1].split("\n8.  Security Considerations\n")[0]
-    text = re.sub(r"^(Josefsson & Liusvaara|RFC 8032) .*$|\f", "", text, flags=re.M)
+    text = re.sub(r"^.*\[Page \d+\]$|^RFC 8032 .*$|\f", "", text, flags=re.M)
     for part in re.split(r"^ +-----(?=\S)", text, flags=re.M)[1:]:
         title, _, rest = part.partition("\n")
         parts = re.split(r"^ +([A-Z ]+)(?: \(length (\d+) bytes?\))?:", rest.partition("   -----")[0], flags=re.M)[1:]
