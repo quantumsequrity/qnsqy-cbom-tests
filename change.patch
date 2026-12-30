@@ -150,7 +150,7 @@ index 0000000..7d2af5b
 +}
 diff --git a/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts b/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts
 new file mode 100644
-index 0000000..5e771d0
+index 0000000..4333acc
 --- /dev/null
 +++ b/e2e/tests/request/post-quantum-certificate/post-quantum-certificate.spec.ts
 @@ -0,0 +1,64 @@
@@ -199,8 +199,8 @@ index 0000000..5e771d0
 +  });
 +
 +  test.afterAll(async () => {
-+    server?.closeAllConnections();
-+    await new Promise((resolve) => (server ? server.close(resolve) : resolve(undefined)));
++    server.closeAllConnections();
++    await new Promise((resolve) => server.close(resolve));
 +  });
 +
 +  for (const sslVerification of [true, false]) {
@@ -249,6 +249,67 @@ index b840a79..4947760 100644
  }
  
  /**
+diff --git a/packages/bruno-requests/src/utils/http-https-agents.spec.ts b/packages/bruno-requests/src/utils/http-https-agents.spec.ts
+new file mode 100644
+index 0000000..e974e5e
+--- /dev/null
++++ b/packages/bruno-requests/src/utils/http-https-agents.spec.ts
+@@ -0,0 +1,32 @@
++import http from 'node:http';
++import https from 'node:https';
++import type { AddressInfo } from 'node:net';
++import { PatchedHttpsProxyAgent } from './http-https-agents';
++
++describe('PatchedHttpsProxyAgent', () => {
++  const proxy = http.createServer();
++
++  afterAll(() => {
++    proxy.close();
++  });
++
++  it('offers its signature algorithms to the server behind the proxy', async () => {
++    const clientHello = new Promise<Buffer>((resolve) => {
++      proxy.on('connect', (req, socket) => {
++        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
++        socket.once('data', (data: Buffer) => {
++          socket.destroy();
++          resolve(data);
++        });
++      });
++    });
++    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
++    const { port } = proxy.address() as AddressInfo;
++
++    const agent = new PatchedHttpsProxyAgent(`http://127.0.0.1:${port}`, { rejectUnauthorized: false, sigalgs: 'ed25519' });
++    https.get('https://localhost', { agent }).on('error', () => {});
++
++    // The signature_algorithms extension (13) with Ed25519 (0x0807) as its only entry.
++    expect((await clientHello).toString('hex')).toContain('000d000400020807');
++  });
++});
+diff --git a/packages/bruno-requests/src/utils/http-https-agents.ts b/packages/bruno-requests/src/utils/http-https-agents.ts
+index b1c519f..8e0774a 100644
+--- a/packages/bruno-requests/src/utils/http-https-agents.ts
++++ b/packages/bruno-requests/src/utils/http-https-agents.ts
+@@ -205,15 +205,15 @@ const shouldUseProxy = (url: string | undefined, proxyBypass: string | undefined
+  * Options that should be forwarded from the constructor to the target TLS upgrade.
+  * The upstream HttpsProxyAgent (https://github.com/TooTallNate/proxy-agents/issues/194)
+  * ignores constructor options when upgrading the tunneled socket to TLS for the
+- * target server. This list covers client certificates, verification, and secure context.
++ * target server. This list covers client certificates, verification, signature algorithms, and secure context.
+  */
+-const TARGET_TLS_OPTIONS = ['cert', 'key', 'pfx', 'passphrase', 'rejectUnauthorized', 'secureContext'] as const;
++const TARGET_TLS_OPTIONS = ['cert', 'key', 'pfx', 'passphrase', 'rejectUnauthorized', 'sigalgs', 'secureContext'] as const;
+ 
+ /**
+  * Patched version of HttpsProxyAgent that correctly handles TLS options for
+  * both the proxy connection and the target server connection.
+  *
+- * This patch forwards client certificate options, rejectUnauthorized, and
++ * This patch forwards client certificate options, rejectUnauthorized, sigalgs, and
+  * secureContext to the target TLS upgrade. The agent-cache layer converts raw
+  * `ca` to a secureContext (via addCACert) before construction, so custom CAs
+  * are added on top of the OpenSSL defaults rather than replacing them.
 diff --git a/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts b/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts
 index f872cd5..a598b97 100644
 --- a/packages/bruno-requests/src/utils/hybrid-key-exchange.spec.ts
@@ -316,16 +377,17 @@ index f872cd5..a598b97 100644
 +  });
 +});
 diff --git a/packages/bruno-requests/src/utils/hybrid-key-exchange.ts b/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
-index 1f69b46..0f2bcec 100644
+index 1f69b46..e630a6a 100644
 --- a/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
 +++ b/packages/bruno-requests/src/utils/hybrid-key-exchange.ts
-@@ -41,6 +41,31 @@ function configureHybridTlsDefaults(): void {
+@@ -41,6 +41,32 @@ function configureHybridTlsDefaults(): void {
    }
  }
  
 +// BoringSSL can verify ML-DSA certificates (Electron 43+) but offers them only when asked to. Setting
-+// `sigalgs` replaces the whole list, for client certificates too, so this is BoringSSL's default list
-+// plus ML-DSA, and the P-521 and Ed25519 client keys that work without it.
++// `sigalgs` replaces the whole list, for client certificates too, so this is BoringSSL's default list for
++// verifying, plus P-521 (placed as in its list for signing) and Ed25519, whose client keys work without
++// the option, plus ML-DSA.
 +// OpenSSL 3.5+ offers ML-DSA by itself and keeps its defaults.
 +const SIGALGS_WITH_ML_DSA = [
 +  'ecdsa_secp256r1_sha256', 'rsa_pss_rsae_sha256', 'rsa_pkcs1_sha256',
@@ -351,7 +413,7 @@ index 1f69b46..0f2bcec 100644
  function setHybridTlsCapabilityForTests(capability: HybridTlsCapability | null): void {
    hybridTlsCapability = capability ?? probeHybridTlsCapability();
  }
-@@ -339,6 +364,7 @@ export {
+@@ -339,6 +365,7 @@ export {
    ADVERTISE_HYBRID_WITHOUT_SHARE,
    MAX_HYBRID_KEY_EXCHANGE_ENDPOINTS,
    configureHybridTlsDefaults,

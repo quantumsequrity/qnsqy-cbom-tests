@@ -1,7 +1,8 @@
 import { createPrivateKey } from 'crypto';
 import fs from 'fs';
+import http from 'http';
 import https from 'https';
-import type { AddressInfo } from 'net';
+import net, { type AddressInfo } from 'net';
 import path from 'path';
 
 // ML-DSA keys for these trials only: a seed of 32 zero bytes, as PKCS#8. The certificates in certs/ belong to them.
@@ -42,6 +43,25 @@ export const stopServers = (running: { server: https.Server }[]) =>
     server.closeAllConnections();
     return new Promise((resolve) => server.close(resolve));
   }));
+
+// An HTTP proxy that counts its tunnels.
+export const startProxy = async () => {
+  const proxy = { port: 0, tunnels: 0, stop: () => server.close() };
+  const server = http.createServer().on('connect', (req, client, head) => {
+    proxy.tunnels++;
+    const [host, port] = String(req.url).split(':');
+    const target = net.connect(Number(port), host, () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      target.write(head);
+      client.pipe(target).pipe(client);
+    });
+    target.on('error', () => client.destroy());
+    client.on('error', () => target.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  proxy.port = (server.address() as AddressInfo).port;
+  return proxy;
+};
 
 export const note = (row: Record<string, unknown>) =>
   fs.appendFileSync(process.env.RESULTS!, JSON.stringify({ system: `${process.platform} ${process.arch}`, ...row }) + '\n');
