@@ -19,7 +19,8 @@ JELLYFIN, FLOCCUS = 'org.jellyfin.mobile.debug', 'org.handmadeideas.floccus'
 
 def start(package, activity):
     shell(f'am force-stop {package}')
-    shell(f'pm clear {package}')
+    shell(f'pm clear {package}')  # takes the permissions away too
+    shell(f'pm grant {package} android.permission.POST_NOTIFICATIONS')  # else, from Android 13 on, a question on the screen waits for a tap
     shell('logcat -c')
     said = shell(f'am start -W -n {package}/{activity}')
     if 'Error' in said:
@@ -63,14 +64,18 @@ def floccus(address, access):
     sync = javascript(FLOCCUS, f"""(async () => {{
         const store = window.floccus.$store
         const id = await store.dispatch('CREATE_ACCOUNT', {data})
+        window.floccus.$router.push({{name: 'TREE', params: {{accountId: id}}}})
         await store.dispatch('TRIGGER_SYNC', id)
         for (let i = 0; i < 90; i++) {{
             await new Promise(resolve => setTimeout(resolve, 1000))
+            await store.dispatch('LOAD_ACCOUNTS')
             const now = store.state.accounts[id] && store.state.accounts[id].data
             if (now && !now.syncing && (now.error || now.lastSync)) return now.error ? 'FAILED ' + now.error : 'synced'
         }}
-        return 'FAILED no end after 90 seconds'
+        return 'no end after 90 seconds'
     }})()""", 120)
+    if sync != 'synced' and not sync.startswith('FAILED '):
+        raise RuntimeError(f'{sync}, the request alone: {plugin}')
     return {'works': sync == 'synced', 'said': sync, 'plugin': plugin}
 
 

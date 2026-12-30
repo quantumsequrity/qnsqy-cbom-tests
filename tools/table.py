@@ -21,7 +21,7 @@ def outcome(answer):
 
 
 def row(cells):
-    print('| ' + ' | '.join(str(c).replace('|', '/') for c in cells) + ' |')
+    print('| ' + ' | '.join(' '.join(str(c).replace('|', '/').split()) for c in cells) + ' |')
 
 
 def main(folders):

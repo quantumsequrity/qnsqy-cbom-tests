@@ -11,3 +11,5 @@ A trial that anybody can repeat: push this branch to a repository of your own an
 The Jellyfin server of the trial and the emulator reach only this machine. The built apps are not offered for download.
 
 The emulator has the Conscrypt module that came with its system image. A phone can have a newer one from a Google Play system update.
+
+In the runs 52763388457 and 52767347722 floccus waited for the permission to show notifications, so its sync never started. What their tables say about the sync of floccus is a fault of our trial and says nothing about floccus. Newer runs give the permission first.

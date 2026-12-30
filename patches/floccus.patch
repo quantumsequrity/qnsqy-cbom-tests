@@ -5,8 +5,8 @@
      @Override
      protected void onCreate(Bundle savedInstanceState) {
 +        // Offer the hybrid post-quantum key exchange for the requests of CapacitorHttp.
-+        // Android 17 knows it, but does not offer it by itself before the Google Play
-+        // system update of January 2027. Older versions ignore this line.
++        // Android 17 knows it, but not every device offers it by itself yet. Older versions
++        // ignore this line. It also fixes the order, so it can go when Android does it alone.
 +        System.setProperty("jdk.tls.namedGroups", "X25519MLKEM768,X25519,secp256r1,secp384r1");
 +
          super.onCreate(savedInstanceState);
