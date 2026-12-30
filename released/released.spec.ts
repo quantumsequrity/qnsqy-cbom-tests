@@ -1,9 +1,9 @@
 import fs from 'fs';
 import path from 'path';
-import { _electron, expect, test } from '@playwright/test';
-import { buildCommonLocators, createCollection, createRequest } from '../utils/page';
+import { _electron, test } from '@playwright/test';
+import { buildCommonLocators, createCollection, createRequest, openRequest } from '../utils/page';
 import { closeElectronApp, waitForReadyPage } from '../../playwright';
-import { note, startServers, stopServers } from './servers';
+import { note, send, startServers, stopServers } from './servers';
 
 const launch = () =>
   _electron.launch({
@@ -42,13 +42,10 @@ for (const check of ['on', 'off']) {
       const folder = path.join(process.env.PICTURES!, '..', `collection-${check}`);
       fs.mkdirSync(folder, { recursive: true });
       await createCollection(page, `trial-${check}`, folder);
-      for (const { name, port } of servers) {
+      for (const { name, port, count } of servers) {
         await createRequest(page, name, `trial-${check}`, { url: `https://127.0.0.1:${port}/` });
-        await page.getByTestId('send-arrow-icon').click();
-        await page.waitForTimeout(4000);
-        await expect(page.getByRole('button', { name: 'Cancel Request' })).toHaveCount(0, { timeout: 30_000 });
-        const pane = (await response.pane().innerText()).replace(/\s*\n\s*/g, ' ');
-        note({ app: `released ${about.version}`, electron: about.versions.electron, check, server: name, pane });
+        const pane = await send(page, response.pane(), port, () => openRequest(page, `trial-${check}`, name, { persist: true }));
+        note({ app: `released ${about.version}`, electron: about.versions.electron, check, server: name, ...count, pane });
         if (name === 'ML-DSA-65') await response.pane().screenshot({ path: path.join(process.env.PICTURES!, `released-${check}.png`) });
       }
     } finally {

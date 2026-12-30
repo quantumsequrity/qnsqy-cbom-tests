@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MAIN: e6c404c1c3a22a92e190ca9ac5162df23542c8c7 # main of 30 December 2026
+  MAIN: 4bb1ea9474fc5e680ca236619215cdd058b5d9e9 # main of 30 December 2026
   RELEASE: 8a7a9148167d7e8214eaaa2a52f493bc8aa79a36 # v4.4.0
   CERTS: ${{ github.workspace }}/trial/certs
   CONTROL: ${{ github.workspace }}/bruno/e2e/tests/request/post-quantum-key-exchange/certs
@@ -180,8 +180,9 @@ jobs:
       - name: Tables
         if: ${{ !cancelled() }}
         run: |
-          node trial/table.mjs
-          node trial/paths/table.mjs
+          node trial/table.mjs || failed=1
+          node trial/paths/table.mjs || failed=1
+          exit ${failed:-0}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

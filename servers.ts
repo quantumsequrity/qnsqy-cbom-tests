@@ -29,11 +29,16 @@ export const startServers = async () => {
     ['ML-DSA-87', { key: testKey('13'), cert: read(process.env.CERTS, 'mldsa87.crt'), ...strict }],
     ['ECDSA, no limits', { key: read(process.env.CONTROL, 'localhost.key'), cert: read(process.env.CONTROL, 'localhost.crt') }]
   ];
-  const running: { name: string; port: number; server: https.Server }[] = [];
+  const running: { name: string; port: number; server: https.Server; count: { served: number; refused: number } }[] = [];
   for (const [name, options] of list) {
-    const server = https.createServer(options, (req, res) => res.end('hello'));
+    const count = { served: 0, refused: 0 };
+    const server = https.createServer(options, (req, res) => {
+      count.served++;
+      res.end('hello');
+    });
+    server.on('tlsClientError', () => count.refused++);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    running.push({ name, port: (server.address() as AddressInfo).port, server });
+    running.push({ name, port: (server.address() as AddressInfo).port, server, count });
   }
   return running;
 };
@@ -61,6 +66,26 @@ export const startProxy = async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   proxy.port = (server.address() as AddressInfo).port;
   return proxy;
+};
+
+// Sends the open request and gives back what the response pane says about it. The app may still show another request:
+// so the address in the URL bar has to be the right one, otherwise the request is opened once more.
+export const send = async (page: any, pane: any, port: number, openAgain: () => Promise<void>): Promise<string> => {
+  const urlBar = page.locator('#request-url .CodeMirror:visible').first();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const url = await urlBar.innerText({ timeout: 10_000 }).catch(() => '');
+    if (url.includes(String(port))) {
+      await page.getByTestId('send-arrow-icon').click();
+      for (let i = 0; i < 40; i++) {
+        await page.waitForTimeout(500);
+        const text = (await pane.innerText()).replace(/\s*\n\s*/g, ' ');
+        if (/\b[1-5]\d\d [A-Z]|error/i.test(text)) return text;
+      }
+    }
+    await openAgain().catch(() => {});
+    await page.waitForTimeout(1000);
+  }
+  return 'NOT MEASURED';
 };
 
 export const note = (row: Record<string, unknown>) =>
