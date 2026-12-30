@@ -1,0 +1,97 @@
+# Test vectors for key blinding with Ed448 and Ed448ph (draft-irtf-cfrg-signature-key-blinding, section 5): are they right?
+# make.py makes them again, verify.go computes every value a second time, and OpenSSL verifies the signatures.
+# README.md says which file does what.
+name: key-blinding-ed448
+
+on:
+  push:
+    branches: [key-blinding-ed448]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: key-blinding-ed448
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DRAFT: a34da0ef71327a6cf87c955ccd806364be9a0cb2 # cfrg/draft-irtf-cfrg-signature-key-blinding, main of 29 December 2026
+  RFC8032: ed63657ff389301282b169b0abde9b5dd2c7e4d524fdfa5da6ff3094fc93c4c3 # SHA-256 of rfc8032.txt
+
+jobs:
+  check:
+    name: three programs look at the vectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+
+      - name: The draft and RFC 8032
+        run: |
+          mkdir work
+          get() { curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o "work/$1" "$2"; }
+          get draft.md "https://raw.githubusercontent.com/cfrg/draft-irtf-cfrg-signature-key-blinding/$DRAFT/draft-irtf-cfrg-signature-key-blinding.md"
+          get rfc8032.txt https://www.rfc-editor.org/rfc/rfc8032.txt
+          echo "$RFC8032  work/rfc8032.txt" | sha256sum --check
+
+      - name: make.py gives the published vectors back, then the same two files
+        run: |
+          mkdir work/again
+          python3 -I make.py work/draft.md work/rfc8032.txt work/again | tee work/make.py.txt
+          cmp ed448.txt work/again/ed448.txt
+          cmp ed448.json work/again/ed448.json
+
+      - name: verify.go computes every value again
+        run: |
+          export GOTOOLCHAIN=local
+          go vet .
+          go run . ed448.json ed448.txt | tee work/verify.go.txt
+
+      - name: OpenSSL verifies the signatures under pkR
+        run: |
+          docker build -q -t ed448-openssl openssl
+          jq -r '.[] | "\(.algorithm) \(.pkR) \(.message) \(.signature)"' ed448.json |
+            docker run -i --rm --network none ed448-openssl | tee work/verify.c.txt
+
+      - name: Table
+        if: always()
+        run: |
+          {
+            red=0
+            row() { # PROGRAM PLANNED TITLE: the program has to have printed exactly this line
+              if grep -qxF "$3: $2 of $2 comparisons, 0 different" "work/$1.txt"; then
+                echo "| $1 | $3 | $2 | all equal |"
+              else
+                echo "| $1 | $3 | $2 | **not as planned**: $(grep -F "$3: " "work/$1.txt" || echo missing) |"
+                red=1
+              fi
+            }
+            echo '| Program | What | Comparisons | Result |'
+            echo '|---|---|---:|---|'
+            row make.py 24 'Ed25519, section 10.1 of the draft, 4 vectors'
+            row make.py 27 'Ed448, section 7.4 of RFC 8032, 9 vectors'
+            row make.py 6 'Ed448ph, section 7.5 of RFC 8032, 2 vectors'
+            row make.py 12 'Ed448, 4 new vectors'
+            row make.py 1022 'Ed448, one octet changed'
+            row make.py 12 'Ed448ph, 4 new vectors'
+            row make.py 1022 'Ed448ph, one octet changed'
+            row verify.go 40 'inputs, from their sentences'
+            row verify.go 40 'pkS, pkR, signature, UnblindPublicKey, Verify'
+            row verify.go 2044 'one octet changed'
+            row verify.go 8 'the same values in ed448.txt'
+            row verify.c 8 'signatures under pkR'
+            row verify.c 1456 'one octet changed'
+            printf '\n%s, %s, CIRCL %s, %s\n' "$(python3 --version)" "$(go env GOVERSION)" \
+              "$(go list -m -f '{{.Version}}' github.com/cloudflare/circl)" "$(grep '^OpenSSL ' work/verify.c.txt)"
+            exit "$red"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
