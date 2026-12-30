@@ -26,7 +26,7 @@ defaults:
     shell: bash
 
 env:
-  SOURCE: b943a28d317301cbf0913d1e10eb623afe3235fd
+  SOURCE: 583a7820b29c11913fce2c3f715b0a1030527f24
 
 jobs:
   build:

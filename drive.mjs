@@ -17,6 +17,7 @@ const cases = [
   { server: 'old', port: 2304, text: 'OpenSSH 8.3, its defaults', logins: ['password'] }
 ];
 
+const clean = (error) => error.message.replace(/^(Uncaught \(in promise\) )?(Error: )?/, '').slice(0, 400);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const adb = (...args) => spawnSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 26, timeout: 60_000 }).stdout ?? '';
 const picture = (name) => {
@@ -89,7 +90,7 @@ async function trusting(pending, row) {
   const settled = pending.finally(() => { done = true; });
   settled.catch(() => {});
   for (let i = 0; i < 40 && !done; i++, await sleep(1000)) {
-    const screen = adb('exec-out', 'uiautomator', 'dump', '/dev/tty');
+    const screen = adb('shell', 'rm -f /data/local/tmp/ui.xml; uiautomator dump /data/local/tmp/ui.xml > /dev/null 2>&1; cat /data/local/tmp/ui.xml 2>/dev/null');
     const button = screen.match(/resource-id="android:id\/(?:button1|aerr_wait)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     if (!button) {
       if (i === 25) picture('no-question');
@@ -120,7 +121,8 @@ const shell = (profile) => evaluate(`new Promise((resolve, reject) => {
     if (event.type === 'error') reject(new Error(event.message));
   }, (error) => reject(new Error(typeof error === 'string' ? error : JSON.stringify(error))));
 })`);
-const save = (port, how) => call('saveProfile', null, '10.0.2.2', port, 'tester', how, how === 'password' ? password : '', how === 'key' ? `${cache}/key` : '', '');
+// The call of the dialog for a new connection.
+const save = async (port, how) => (await call('editProfile', null, '10.0.2.2', port, 'tester', how, how === 'password' ? password : '', how === 'key' ? `${cache}/key` : '', '')).profileId;
 
 function readLog(server, since) {
   const { stdout, stderr } = spawnSync('docker', ['logs', '--since', since, server], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -136,23 +138,30 @@ for (const { server, port, text, logins } of cases) {
   for (const how of logins) {
     const row = { api, build, server: text, login: how };
     const since = new Date().toISOString();
+    // The step that runs, so that an error tells where it happened.
+    let step = 'save the login';
     try {
       const profile = await save(port, how);
+      step = 'connect';
       const started = Date.now();
       await trusting(call('connectUsingProfile', profile), row);
       row.connected = true;
       row.seconds = (Date.now() - started) / 1000;
+      step = 'command';
       const said = await call('exec', 'echo hello');
       row.command = said.code === 0 && said.result.trim() === 'hello' ? 'works' : JSON.stringify(said);
+      step = 'file';
       const name = `${build}-${how}.txt`;
       await call('getFile', '/home/tester/numbers.txt', `${cache}/${name}`);
       await call('putFile', `/home/tester/${name}`, `${cache}/${name}`);
       const same = await call('exec', `cmp /home/tester/numbers.txt /home/tester/${name} && wc -c < /home/tester/${name}`);
       row.file = same.code === 0 ? `${same.result.trim()} bytes down and up, the same` : JSON.stringify(same);
       if (server === 'defaults' && how === 'password') await call('getFile', '/home/tester/key', `${cache}/key`);
+      step = 'terminal';
       row.terminal = await shell(profile);
     } catch (error) {
-      row.error = error.message.replace(/^Error: /, '').slice(0, 400);
+      row.step = step;
+      row.error = clean(error);
     }
     await call('close').catch(() => {});
     await sleep(500);
@@ -175,11 +184,11 @@ if (Number(many)) {
         if (said.result.trim() === String(i)) row.good++;
         await call('close');
       } catch (error) {
-        row.error = error.message.slice(0, 400);
+        row.error = clean(error);
       }
     }
   } catch (error) {
-    row.error = error.message.slice(0, 400);
+    row.error = clean(error);
   }
   row.seconds = (Date.now() - started) / 1000;
   row.kex = readLog(server, since).kex;
