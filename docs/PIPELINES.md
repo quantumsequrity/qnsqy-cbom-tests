@@ -25,7 +25,9 @@ qnsqy-cbom scan . --output cbom.baseline.json
 git add cbom.baseline.json
 ```
 
-With `--baseline cbom.baseline.json --fail-on high` the scan ends with 1 only for a **new** finding of that severity. Write the file again when you have repaired something, or when you accept a finding: the change in the repository shows who did it, and when.
+With `--baseline cbom.baseline.json --fail-on high` the scan ends with 1 only for a **new** finding of that severity: one about an algorithm, a key or a setting that the baseline does not have. Of what a quantum computer breaks, high covers a classical key exchange without a hybrid, and signatures and keys on P-256 and Ed25519. `--fail-on medium` also stops at signatures and keys with RSA and P-384, and at a server that offers a classical key exchange beside a hybrid. A further place of a known algorithm is shown as changed and does not stop the pipeline. Write the file again when you have repaired something, or when you accept a finding: the change in the repository shows who did it, and when.
+
+A baseline of an older version stays good. When NIST has changed its dates since, the scan judges the baseline by the new ones first, so the change does not count as a new finding. What a later version of the program recognises for the first time does.
 
 | Exit code | What the pipeline does |
 |---|---|
