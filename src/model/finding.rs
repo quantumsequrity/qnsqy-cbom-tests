@@ -124,9 +124,10 @@ impl Category {
 /// Transition dates from a published rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Deadline {
-    /// The algorithm is deprecated after this year
+    /// The algorithm is deprecated after this year. The year of the table of
+    /// NIST (2026) says that it is deprecated since the day of that table
     pub deprecated_after: Option<u16>,
-    /// The algorithm is disallowed after this year
+    /// The algorithm is disallowed for new protection after this year
     pub disallowed_after: Option<u16>,
 }
 

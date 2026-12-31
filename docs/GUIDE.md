@@ -425,7 +425,7 @@ What is recorded today can be decrypted later, so these come before everything a
      at:    server/etc/ssl/shop.pem:1, shop.pcap (present)
      seen:  CN=shop.example: key or certificate file, capture or scanner result. It lies in a file of this scan, and a server sent it when the capture was made.
      why:   Confidentiality rests on RSA-2048, which a large quantum computer breaks.
-            The certificate is valid until 2031-01-01T00:00:00Z, past the year after which NIST IR 8547 deprecates its algorithm (2030).
+            The certificate is valid until 2031-01-01T00:00:00Z, past the year after which NIST deprecates RSA-2048 (2028).
      how:   a certificate: make a new key and have a new certificate issued for it.
      to:    Move key establishment to ML-KEM (FIPS 203), alone or in a hybrid with a classical algorithm, and re-encrypt stored data that must stay secret. A copy already taken stays exposed.
             Plan its replacement with a post-quantum certificate.
@@ -435,10 +435,10 @@ What is recorded today can be decrypted later, so these come before everything a
      state: not known whether it can be done now. Missing: whether the issuer gives out certificates with ML-DSA or SLH-DSA; whether everyone who checks this one can read them.
 [...]
 How long data has to stay secret
-  Your numbers: data has to stay secret for 10 years, the migration starts in 2026 and takes 5 years, and a quantum computer is reckoned with from 2035.
-  No year was given with --horizon, so 2035 stands there: the year after which NIST IR 8547 no longer allows RSA and elliptic curves. It is a date of policy, not a forecast.
-  The last data under the old algorithms is written in 2031 and has to stay secret until 2041: 6 years too long. Data that is recorded today is already exposed: the migration would have had to be finished by 2025.
-  This is about 4 steps: 2, 3, 5, 6. No certificate is valid in 2035 or later.
+  Your numbers: data has to stay secret for 10 years, the migration starts in 2026 and takes 5 years, and a quantum computer is reckoned with from 2032.
+  No year was given with --horizon, so 2032 stands there: the year after which NIST plans to disallow RSA and elliptic curves in general. It is a date of policy, not a forecast.
+  The last data under the old algorithms is written in 2031 and has to stay secret until 2041: 9 years too long. Data that is recorded today is already exposed: the migration would have had to be finished by 2022.
+  This is about 4 steps: 2, 3, 5, 6. No certificate is valid in 2032 or later.
   This is a calculation with your numbers, not a prediction.
 [...]
 ```
@@ -449,9 +449,11 @@ Three lines of a step need a word:
 * `with` names what has to be changed or tested with it. "Not counted" says what the CBOM cannot show: ask for it yourself.
 * `state` says whether the step can be done now with the software that was found: yes, no with the version that is needed, or not known with what is missing. For the settings of nginx, Apache httpd, HAProxy, OpenVPN and PostgreSQL a scan of the whole system can give the answer, because it also reads the program and its library.
 
-`--horizon` puts another year in the place of 2035.
+`--horizon` puts another year in the place of 2032.
 
-SHA-1 inside HMAC, HKDF or PBKDF2 is not broken today. It has an end date: NIST no longer allows it after 2030. Where nothing more urgent is to be changed at a place, the plan lists it in a stage of its own. Else the end date stands among the reasons of the step.
+Within a stage, a library that the other steps need comes first, and then what NIST deprecates today, such as P-256 and Ed25519. Where post-quantum algorithms are not possible yet, P-384 is the step in between.
+
+SHA-1 inside HMAC, HKDF or PBKDF2 is not broken today. It has an end date: NIST deprecates it for new protection and disallows it there after 2030. Where nothing more urgent is to be changed at a place, the plan lists it in a stage of its own. Else the end date stands among the reasons of the step.
 
 `--output plan.csv` writes the steps as a table, for a spreadsheet or a list of tasks. `--output plan.html` or `plan.md` writes the plan as a page to hand on.
 
