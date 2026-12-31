@@ -22,4 +22,4 @@ jobs:
           docker run --rm --network none tailscale-pq 2>&1 | tee "$RUNNER_TEMP/out.txt"
       - name: Planned and measured lines
         if: always()
-        run: grep -x 'planned 45, measured 45, as expected 45' "$RUNNER_TEMP/out.txt"
+        run: grep -x 'planned 61, measured 61, as expected 61' "$RUNNER_TEMP/out.txt"

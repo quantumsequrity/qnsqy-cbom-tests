@@ -17,6 +17,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -37,6 +38,7 @@ import (
 	"tailscale.com/derp/derpserver"
 	"tailscale.com/net/stun/stuntest"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tempfork/acme"
 	"tailscale.com/tstest/acmetest"
 	"tailscale.com/tstest/integration/testcontrol"
 	"tailscale.com/types/key"
@@ -44,7 +46,7 @@ import (
 )
 
 const (
-	planned = 45
+	planned = 61
 	domain  = "tail-scale.ts.net"
 	site    = "a." + domain // the node under test
 	stable  = "1.106.6"     // the programs lie in /1.106.6 and /1.107.297
@@ -52,6 +54,8 @@ const (
 )
 
 var measured, good int
+
+var hello = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello from the backend\n") })
 
 func check(what, got, want string) {
 	measured++
@@ -116,28 +120,66 @@ func TestTrial(t *testing.T) {
 			a.up()
 			b.up()
 			n.allowFunnel(a)
-			web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello from the backend\n") }))
+			web := httptest.NewServer(hello)
 			t.Cleanup(web.Close)
 
+			want := func(open, strict string) string {
+				if x.strict {
+					return strict
+				}
+				return open
+			}
 			ask := func(what string, where ...string) {
 				fmt.Printf("\n== %s, %s\n", what, name(x.version, x.tlskex))
 				for _, c := range clients {
-					want := c.open
-					if x.strict {
-						want = c.strict
-					}
-					check("client offers "+c.what, n.openssl(append(where, c.offer...)...), want)
+					check("client offers "+c.what, n.openssl(append(where, c.offer...)...), want(c.open, c.strict))
 				}
 			}
 			a.must(a.certificate()...)
 			a.must("serve", "--bg", web.URL)
-			ask("Serve", "-proxy", "127.0.0.1:18080", "-connect", a.must("ip", "-4")+":443")
+			serve := []string{"-proxy", "127.0.0.1:18080", "-connect", a.must("ip", "-4") + ":443"}
+			ask("Serve", serve...)
 			a.must("funnel", "--bg", web.URL)
-			ask("Funnel", "-connect", a.relay("127.0.0.1:18080"))
+			funnel := a.relay("127.0.0.1:18080")
+			ask("Funnel", "-connect", funnel)
 
 			fmt.Println("\n== the node's own view,", name(x.version, x.tlskex))
 			check("tailscale debug metrics", a.counter("serve_tls_pq")+", "+a.counter("serve_tls_classic"), x.counters)
-			check("handshake errors in the log of tailscaled", a.handshakeErrors(), x.log)
+			check("handshake errors in the log of tailscaled", a.logged(`TLS handshake error from [^ ]+: (.*)`), x.log)
+			if x.version != dev {
+				return // 1.106.6 does not know the setting
+			}
+
+			fmt.Println("\n== Funnel, the certificate authority checks the node at a renewal (tls-alpn-01),", name(x.version, x.tlskex))
+			for _, c := range []struct {
+				offer        []tls.CurveID
+				open, strict string
+			}{
+				{[]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}, "TLS 1.3 X25519MLKEM768; new certificate", "TLS 1.3 X25519MLKEM768; new certificate"},
+				{[]tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}, "TLS 1.3 X25519; new certificate", "refused, alert 40; then dns-01; new certificate"},
+			} {
+				check(fmt.Sprint("the authority offers ", c.offer), a.renew(funnel, c.offer), want(c.open, c.strict))
+			}
+			check("tailscale debug metrics", a.counter("cert_acme_tls_alpn01_success")+", "+a.counter("cert_acme_tls_alpn01_failure")+", "+a.counter("cert_acme_dns01_success"), want(
+				"cert_acme_tls_alpn01_success 2, cert_acme_tls_alpn01_failure 0, cert_acme_dns01_success 1", // dns-01 was the first certificate
+				"cert_acme_tls_alpn01_success 1, cert_acme_tls_alpn01_failure 1, cert_acme_dns01_success 2"))
+
+			fmt.Println("\n== Serve with a backend that speaks TLS,", name(x.version, x.tlskex))
+			for _, scheme := range []string{"https+insecure", "https"} {
+				for _, c := range []struct {
+					group        tls.CurveID
+					open, strict string
+				}{
+					{tls.X25519MLKEM768, "HTTP 200; Serve to the backend: TLS 1.3 X25519MLKEM768", "HTTP 200; Serve to the backend: TLS 1.3 X25519MLKEM768"},
+					{tls.X25519, "HTTP 200; Serve to the backend: TLS 1.3 X25519", "HTTP 502; Serve to the backend: refused"},
+				} {
+					backend := newTLSServer(t, hello, n.cert, c.group)
+					a.must("serve", "--bg", strings.Replace(backend.URL, "https", scheme, 1))
+					page := n.openssl(append(serve, "-tls1_3", "-groups", "X25519MLKEM768")...)
+					check(fmt.Sprintf("%s:// backend offers only %s", scheme, c.group), page+"; Serve to the backend: "+backend.saw(), "TLSv1.3 X25519MLKEM768, "+want(c.open, c.strict))
+				}
+			}
+			check("proxy errors in the log of tailscaled", a.logged(`http: proxy error: (.*)`), want("none", "remote error: tls: handshake failure"))
 		})
 	}
 
@@ -248,11 +290,14 @@ type network struct {
 	control, derp, ca *tlsServer
 	plain             *httptest.Server // the same control server without TLS, for the node on the client's side
 	state             *testcontrol.Server
+	authority         *acmetest.Server
+	token             string          // of the last check that a node asked the authority for
+	cert              tls.Certificate // of all servers here, for localhost and 127.0.0.1
 }
 
 func newNetwork(t *testing.T, control, derp, authority tls.CurveID) *network {
-	n := &network{t: t, dir: t.TempDir()}
 	rootPEM, cert := certificates()
+	n := &network{t: t, dir: t.TempDir(), cert: cert}
 
 	d := derpserver.New(key.NewNode(), func(string, ...any) {})
 	t.Cleanup(func() { d.Close() })
@@ -269,12 +314,16 @@ func newNetwork(t *testing.T, control, derp, authority tls.CurveID) *network {
 	n.state.HTTPTestServer = n.plain
 	n.control = newTLSServer(t, n.state, cert, control)
 
-	var a *acmetest.Server
-	n.ca = newTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.ServeHTTP(w, r) }), cert, authority)
-	a = acmetest.New(n.ca.address())
-	a.Validate = func(string, string) error { return nil } // the check of the DNS record is not a part of this trial
+	n.ca = newTLSServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := strings.CutPrefix(r.URL.Path, "/challenge/"); ok {
+			n.token = "token-" + id // as acmetest names it
+		}
+		n.authority.ServeHTTP(w, r)
+	}), cert, authority)
+	n.authority = acmetest.New(n.ca.address())
+	n.authority.Validate = func(string, string) error { return nil } // the check of the DNS record is not a part of this trial
 	n.roots = filepath.Join(n.dir, "roots.pem")
-	must.Do(os.WriteFile(n.roots, append(rootPEM, a.RootPEM()...), 0600))
+	must.Do(os.WriteFile(n.roots, append(rootPEM, n.authority.RootPEM()...), 0600))
 	return n
 }
 
@@ -324,7 +373,7 @@ func (n *network) start(name, version, tlskex, login string, flags ...string) *n
 	n.t.Cleanup(func() {
 		cmd.Process.Kill()
 		cmd.Wait()
-		if n.t.Failed() || os.Getenv("SHOW_LOG") != "" {
+		if n.t.Failed() || good != measured || os.Getenv("SHOW_LOG") != "" {
 			fmt.Printf("---- log of %s\n%s\n", name, must.Get(os.ReadFile(x.log)))
 		}
 	})
@@ -366,9 +415,10 @@ func (x *node) counter(name string) string {
 	return m
 }
 
-func (x *node) handshakeErrors() string {
+// logged finds a text in the log of tailscaled and gives every different one once.
+func (x *node) logged(text string) string {
 	var all []string
-	for _, m := range regexp.MustCompile(`TLS handshake error from [^ ]+: (.*)`).FindAllStringSubmatch(string(must.Get(os.ReadFile(x.log))), -1) {
+	for _, m := range regexp.MustCompile(text).FindAllStringSubmatch(string(must.Get(os.ReadFile(x.log))), -1) {
 		if !slices.Contains(all, m[1]) {
 			all = append(all, m[1])
 		}
@@ -377,6 +427,63 @@ func (x *node) handshakeErrors() string {
 		return "none"
 	}
 	return strings.Join(all, "; ")
+}
+
+// renew orders a certificate that is valid for 48 hours. The authority gives 24, so the node never takes the one it has. As it has one and
+// Funnel is on, it wants to be checked by tls-alpn-01.
+func (x *node) renew(funnel string, offer []tls.CurveID) string {
+	var steps []string
+	ca := x.n.authority
+	ca.ChallengeType = "tls-alpn-01"
+	ca.Validate = func(_, challenge string) error {
+		if challenge == "dns-01" {
+			steps = append(steps, "then dns-01")
+			return nil
+		}
+		saw, err := x.tlsALPN01(funnel, offer)
+		steps = append(steps, saw)
+		if err != nil {
+			ca.ChallengeType = "dns-01" // in the next order: this authority offers one way at a time, a real one offers all of them
+		}
+		return err
+	}
+	old, result := must.Get(os.ReadFile(x.dir+"/site.crt")), "new certificate"
+	if out, err := x.cli(slices.Insert(x.certificate(), 1, "--min-validity=48h")...); err != nil {
+		result = "failed: " + out
+	} else if bytes.Equal(old, must.Get(os.ReadFile(x.dir+"/site.crt"))) {
+		result = "old certificate"
+	}
+	return strings.Join(append(steps, result), "; ")
+}
+
+// tlsALPN01 is the check of RFC 8737. The authority comes in through Funnel and speaks only acme-tls/1. The node has to show a certificate
+// for its name with the value that follows from the key of its account and the token of the order.
+func (x *node) tlsALPN01(funnel string, offer []tls.CurveID) (string, error) {
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", funnel, &tls.Config{ServerName: site, NextProtos: []string{acme.ALPNProto}, CurvePreferences: offer, InsecureSkipVerify: true})
+	if err != nil {
+		if strings.Contains(err.Error(), "remote error: tls: handshake failure") {
+			return "refused, alert 40", err
+		}
+		return err.Error(), err
+	}
+	defer conn.Close()
+	block, _ := pem.Decode(must.Get(os.ReadFile(x.dir + "/certs/acme-account.key.pem")))
+	account := &acme.Client{Key: must.Get(x509.ParseECPrivateKey(block.Bytes))}
+	want := must.Get(account.TLSALPN01ChallengeCert(x.n.token, site))
+	proof := func(der []byte) string {
+		c := must.Get(x509.ParseCertificate(der))
+		for _, e := range c.Extensions {
+			if e.Id.String() == "1.3.6.1.5.5.7.1.31" { // acmeIdentifier
+				return fmt.Sprintf("%v %v %x", c.DNSNames, e.Critical, e.Value)
+			}
+		}
+		return "none"
+	}
+	state := conn.ConnectionState()
+	if state.NegotiatedProtocol != acme.ALPNProto || proof(state.PeerCertificates[0].Raw) != proof(want.Certificate[0]) {
+		return "wrong answer", errors.New("wrong answer")
+	}
+	return tls.VersionName(state.Version) + " " + state.CurveID.String(), nil
 }
 
 // relay does for a connection what Tailscale's Funnel relay does: it reaches the node over the tailnet, asks for
@@ -445,8 +552,8 @@ func (n *network) openssl(args ...string) string {
 			group = " " + find(`Peer Temp Key: (?:ECDH, )?([^,]+),`)
 		}
 	}
-	if version != "" && strings.Contains(out, "hello from the backend") {
-		return version + group + ", HTTP " + find(`HTTP/1\.1 (\d+)`)
+	if code := find(`HTTP/1\.1 (\d+)`); version != "" && (code == "502" || strings.Contains(out, "hello from the backend")) {
+		return version + group + ", HTTP " + code
 	}
 	return "something else: " + strings.ReplaceAll(out[max(0, len(out)-600):], "\n", " / ")
 }

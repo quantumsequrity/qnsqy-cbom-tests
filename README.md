@@ -17,11 +17,26 @@ For Funnel, the trial does the part of Tailscale's relay: it asks the node for `
 
 Then one other server at a time offers only X25519. With the setting, the login, the DERP connection and the order of a certificate fail. Without it they work. These are the controls.
 
-To repeat it, with docker or podman:
+## A backend behind Serve, and the renewal of a certificate
+
+Two more connections of 1.107.297, each without and with the setting:
+
+| | without it | with it |
+|---|---|---|
+| Serve has a backend at `https+insecure://` or `https://` that offers only X25519MLKEM768 | HTTP 200 | HTTP 200 |
+| the same, the backend offers only X25519 | HTTP 200 | HTTP 502 |
+| the certificate authority checks the node through Funnel (tls-alpn-01) and offers X25519MLKEM768, X25519, P-256 and P-384 | renewed | renewed |
+| the same, it offers only X25519, P-256 and P-384 | renewed | refused, alert 40, then renewed by dns-01 |
+
+The check is the one of [RFC 8737](https://www.rfc-editor.org/rfc/rfc8737): the authority speaks only `acme-tls/1`, and the certificate that the node shows must hold the value that follows from the key of its account and the token. Tailscale's test authority offers one way at a time, so the trial lets it offer dns-01 in the order after a refusal. The DNS record itself is not looked at.
+
+## To repeat it
+
+With docker or podman:
 
     docker build -t tailscale-pq .
     docker run --rm --network none tailscale-pq
 
-It prints one line for each case and ends with `planned 45, measured 45, as expected 45`. If a line differs or is missing, it fails. All keys are made in the container and go away with it.
+It prints one line for each case and ends with `planned 61, measured 61, as expected 61`. If a line differs or is missing, it fails. All keys are made in the container and go away with it.
 
-Not tried: a real tailnet, Tailscale's own servers, macOS and Windows.
+Not tried: a real tailnet, Tailscale's own servers, Let's Encrypt, domains of one's own with Funnel, macOS and Windows.
