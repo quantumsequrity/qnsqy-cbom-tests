@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: QuantumSequrity.qnsqy-cbom
+PackageVersion: 1.2.0
+PackageLocale: en-US
+Publisher: Quantum Sequrity
+PublisherUrl: https://quantumsequrity.com/
+PublisherSupportUrl: https://github.com/quantumsequrity/qnsqy-cbom/issues
+Author: Quantum Sequrity
+PackageName: qnsqy-cbom
+PackageUrl: https://github.com/quantumsequrity/qnsqy-cbom
+License: Apache-2.0
+LicenseUrl: https://github.com/quantumsequrity/qnsqy-cbom/blob/v1.2.0/LICENSE
+ShortDescription: Open-source CBOM scanner for the migration from classical to post-quantum cryptography.
+Description: |-
+  Finds where classical cryptography is being used and what to use instead.
+  Reads source code, container images, compiled programs, configuration files and certificates, and writes the inventory as a Cryptography Bill of Materials (CycloneDX or SPDX). Works offline.
+Moniker: qnsqy-cbom
+Tags:
+- cbom
+- cli
+- cryptography
+- cyclonedx
+- post-quantum
+- pqc
+- rust
+- sbom
+- scanner
+- security
+- spdx
+Documentations:
+- DocumentLabel: Guide
+  DocumentUrl: https://github.com/quantumsequrity/qnsqy-cbom/blob/v1.2.0/docs/GUIDE.md
+ReleaseNotesUrl: https://github.com/quantumsequrity/qnsqy-cbom/releases/tag/v1.2.0
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

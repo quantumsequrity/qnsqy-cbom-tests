@@ -1,0 +1,65 @@
+name: The Windows package as Windows' own package manager installs it
+on:
+  push:
+    branches: [winget]
+permissions:
+  contents: read
+concurrency:
+  group: winget
+  cancel-in-progress: true
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      FOLDER: manifests\q\QuantumSequrity\qnsqy-cbom\1.2.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The package manager and the machine
+        shell: pwsh
+        run: |
+          winget --info
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: The three files are valid
+        shell: pwsh
+        run: |
+          winget validate --manifest $env:FOLDER --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
+      - name: Install
+        shell: pwsh
+        run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:FOLDER --disable-interactivity --verbose-logs
+          if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
+      - name: The program answers by its name, in a new window
+        shell: pwsh
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          $c = Get-Command qnsqy-cbom -ErrorAction Stop
+          Write-Output $c.Source
+          $v = qnsqy-cbom --version
+          Write-Output $v
+          if ("$v" -notmatch '1\.2\.0') { exit 1 }
+          New-Item -ItemType Directory sample | Out-Null
+          Set-Content sample\server.py "from cryptography.hazmat.primitives.asymmetric import rsa`nkey = rsa.generate_private_key(public_exponent=65537, key_size=2048)`n"
+          qnsqy-cbom scan sample
+          qnsqy-cbom scan sample --format cyclonedx --output sample.cdx.json
+          $n = (Get-Content sample.cdx.json -Raw | ConvertFrom-Json).components.Count
+          Write-Output "$n components in the list"
+          if ($n -lt 1) { exit 1 }
+          winget list --name qnsqy-cbom --disable-interactivity
+          exit 0
+      - name: Uninstall
+        shell: pwsh
+        run: |
+          winget uninstall --manifest $env:FOLDER --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          if (Get-Command qnsqy-cbom -ErrorAction SilentlyContinue) { Write-Output "still there"; exit 1 }
+          Write-Output "gone"

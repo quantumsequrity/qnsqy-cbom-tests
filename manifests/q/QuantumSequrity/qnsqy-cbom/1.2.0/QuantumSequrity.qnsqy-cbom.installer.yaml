@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: QuantumSequrity.qnsqy-cbom
+PackageVersion: 1.2.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: qnsqy-cbom-1.2.0-windows-x86_64/qnsqy-cbom.exe
+  PortableCommandAlias: qnsqy-cbom
+Commands:
+- qnsqy-cbom
+ReleaseDate: 2026-12-29
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-windows-x86_64.zip
+  InstallerSha256: 2B4D904A528A137D064F42A4E5838C90C490AB1DE79F1F48AB2163EA7A43F5EE
+ManifestType: installer
+ManifestVersion: 1.28.0
