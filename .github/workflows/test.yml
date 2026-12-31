@@ -1,0 +1,68 @@
+# Installs the plugin with the published Trivy, as a user does, on each system, and scans a small program.
+name: test
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.trivy }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, trivy: Linux-64bit.tar.gz, sum: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 }
+          - { os: ubuntu-24.04, trivy: Linux-32bit.tar.gz, sum: c732c5fb4ceb5669a688305614d35e7bce1cd17c2ca77a1100159c66cb0c17ce }
+          - { os: ubuntu-24.04-arm, trivy: Linux-ARM64.tar.gz, sum: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 }
+          - { os: macos-15, trivy: macOS-ARM64.tar.gz, sum: 83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 }
+          - { os: macos-15-intel, trivy: macOS-64bit.tar.gz, sum: 80418b41b3371b2013a28d438f6051e0d430ba6619a71efb4bcb423b367fdfd7 }
+          - { os: windows-2025, trivy: windows-64bit.zip, sum: a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch Trivy 0.77.0 and compare its sum
+        run: |
+          mkdir "$RUNNER_TEMP/trivy"
+          cd "$RUNNER_TEMP/trivy"
+          curl -sSfL -o "$FILE" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$FILE"
+          got=$( (sha256sum "$FILE" 2>/dev/null || shasum -a 256 "$FILE") | cut -c1-64)
+          [ "$got" = "$SUM" ]
+          case "$FILE" in *.zip) unzip -q "$FILE" ;; *) tar xzf "$FILE" ;; esac
+          pwd >> "$GITHUB_PATH"
+        env:
+          FILE: ${{ matrix.trivy }}
+          SUM: ${{ matrix.sum }}
+      - name: Install the plugin from this folder
+        run: |
+          trivy plugin install .
+          trivy plugin list
+      - name: Scan a small program
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/app"
+          printf '%s\n' 'from cryptography.hazmat.primitives.asymmetric import rsa' 'key = rsa.generate_private_key(public_exponent=65537, key_size=2048)' > app.py
+          trivy qnsqy-cbom scan . --output my-app.cbom.json
+          grep -q '"bomFormat": *"CycloneDX"' my-app.cbom.json
+          grep -q 'RSA-2048' my-app.cbom.json
+          trivy qnsqy-cbom plan my-app.cbom.json
+      - name: The wanted version runs
+        run: |
+          want=$(sed -n 's/^version: //p' plugin.yaml | tr -d '\r')
+          trivy qnsqy-cbom --version | tee version.txt
+          grep -qF "$want" version.txt
+      - name: Install it by its address, as the README says
+        if: github.repository == 'quantumsequrity/trivy-plugin-qnsqy-cbom' && github.event_name != 'pull_request'
+        run: |
+          trivy plugin uninstall qnsqy-cbom
+          trivy plugin install github.com/quantumsequrity/trivy-plugin-qnsqy-cbom
+          trivy qnsqy-cbom --version

@@ -1,0 +1,42 @@
+name: qnsqy-cbom
+version: 1.2.0
+repository: github.com/quantumsequrity/trivy-plugin-qnsqy-cbom
+maintainer: quantumsequrity
+output: false
+summary: List the cryptography of a folder or an image as a CycloneDX CBOM
+description: |-
+  Finds algorithms, keys, certificates, protocols and cryptographic libraries in source code,
+  programs, settings and container images, and writes a CBOM (Cryptography Bill of Materials)
+  in CycloneDX 1.7. The scan opens no network connection.
+  Usage: trivy qnsqy-cbom scan PATH --output my-app.cbom.json
+platforms:
+  - selector:
+      os: linux
+      arch: "amd64"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-linux-x86_64.tar.gz?checksum=sha256:307f3950d947d11b5547bb4abc7be6e6a8366344c933adf94c7daf3fb3ee8410
+    bin: ./qnsqy-cbom-1.2.0-linux-x86_64/qnsqy-cbom
+  - selector:
+      os: linux
+      arch: "arm64"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-linux-aarch64.tar.gz?checksum=sha256:022b4a124c4fa23f5f8574a6c33b9df8668cce1e98b09b638da9526cf4faca8f
+    bin: ./qnsqy-cbom-1.2.0-linux-aarch64/qnsqy-cbom
+  - selector:
+      os: linux
+      arch: "386"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-linux-i686.tar.gz?checksum=sha256:6fa1ecfc0363f8a114c7f410a9b030fbee89fe584cb43e8a5a9c169a79436ac4
+    bin: ./qnsqy-cbom-1.2.0-linux-i686/qnsqy-cbom
+  - selector:
+      os: darwin
+      arch: "amd64"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-macos-x86_64.tar.gz?checksum=sha256:884304e69c9bd9bd7e2f432033b38416544f01411336e2d13fd1b310ce0ddacb
+    bin: ./qnsqy-cbom-1.2.0-macos-x86_64/qnsqy-cbom
+  - selector:
+      os: darwin
+      arch: "arm64"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-macos-aarch64.tar.gz?checksum=sha256:e009a99428981cd764d7640a06f5535f2b75d301812355cb5c3b9de0a8d427f3
+    bin: ./qnsqy-cbom-1.2.0-macos-aarch64/qnsqy-cbom
+  - selector:
+      os: windows
+      arch: "amd64"
+    uri: https://github.com/quantumsequrity/qnsqy-cbom/releases/download/v1.2.0/qnsqy-cbom-1.2.0-windows-x86_64.zip?checksum=sha256:2b4d904a528a137d064f42a4e5838c90c490ab1de79f1f48ab2163ea7a43f5ee
+    bin: ./qnsqy-cbom-1.2.0-windows-x86_64/qnsqy-cbom.exe
