@@ -14,13 +14,13 @@
            for (let r = 0; r < 32; r++) {
              let header = readHex(conn, 5);
 +            let type = header.substring(0, 2);
-+            // TLS 1.3 encrypts everything after the ServerHello, so only the length of a record tells what it
-+            // is: a certificate is longer than 200 bytes, and a record shorter than 50 after it is an alert
++            // TLS 1.3 encrypts everything after the ServerHello, so only the length of a record tells what it is:
++            // a certificate is longer than 200 bytes, an alert has 19, or up to 49 when the server fills it up
 +            if (msgs[2] && (type == "14" || type == "17")) {
 +              let size = num(header, 3, 2);
 +              readHex(conn, size);
-+              if (msgs.accepted) {
-+                msgs.accepted = size >= 50;
++              if (type == "17" && (size == 19 || msgs.accepted)) {
++                msgs.accepted = !!msgs.accepted && size >= 50;
 +                break;
 +              }
 +              if (size > 200) {

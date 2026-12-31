@@ -35,11 +35,15 @@ def ask_once(port, sni, version, *more):
     return run(a + list(more)).replace("\r", "")
 
 
+def finished(out):
+    """Only the server's own Finished message proves a handshake. "CONNECTED" means nothing, and after a ServerHello s_client prints "Cipher is NAME" even when the handshake fails later."""
+    return bool(re.search(r"<<< [^\n]*, Finished\n", out))
+
+
 def s_client(port, sni, version, *more):
-    """One handshake. Returns the output, or "" when it was not finished: only "Cipher is" with a name counts, "CONNECTED" alone means nothing."""
-    out = ask_once(port, sni, version, *more)
-    m = re.search(r"Cipher is (\S+)", out)
-    return out if m and m.group(1) != "(NONE)" else ""
+    """One handshake. Returns the output, or "" when it was not finished."""
+    out = ask_once(port, sni, version, "-msg", *more)
+    return out if finished(out) else ""
 
 
 def message(out, name):
@@ -59,7 +63,7 @@ def accepts(port, sni, version, name):
             m = message(out, "ServerKeyExchange")
             if m[4:5] == b"\x03" and m[5:7].hex() == number:
                 return True
-        elif shown in out and not re.search(r"Cipher is \(NONE\)", out):
+        elif shown in out and finished(out):
             return True
     return False
 
@@ -117,7 +121,7 @@ def hello_first(port, sni):
     out = ask_once(port, sni, "1.3", "-msg", "-sigalgs", "ed448")
     hellos = re.findall(r"<<< [^\n]*, ServerHello\n((?:    [0-9a-f ]+\n)+)", out)
     real = [h for h in hellos if bytes.fromhex(re.sub(r"\s", "", h))[6:38].hex() != "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c"]
-    return bool(real) and "(NONE)" in out
+    return bool(real) and not finished(out)
 
 
 def truth(port, sni):
