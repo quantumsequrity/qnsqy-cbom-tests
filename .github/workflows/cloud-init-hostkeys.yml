@@ -108,4 +108,4 @@ jobs:
             echo; grep '^SUMMARY' "$RUNNER_TEMP/out.txt"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           grep '^BAD' "$RUNNER_TEMP/out.txt" || true
-          grep -qx 'SUMMARY boots planned=15 measured=15, checks planned=108 measured=108 bad=0' "$RUNNER_TEMP/out.txt"
+          grep -qx 'SUMMARY boots planned=22 measured=22, checks planned=119 measured=119 bad=0' "$RUNNER_TEMP/out.txt"

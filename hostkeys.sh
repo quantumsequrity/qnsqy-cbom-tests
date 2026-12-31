@@ -5,7 +5,7 @@
 #              PATCH  diff of pull request 7426      WORK   an empty folder
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); port=2222; boots=0; measured=0; bad=0
-planned_boots=15; planned=$((13*7 + 2*6 + 5))       # 7 checks in a boot that is asked from the start, 6 in a quiet one, 5 more
+planned_boots=22; planned=$((8*2 + 13*7 + 1*6 + 6))   # 8 boots with 2 checks, 13 with 7, one with 6, and 6 checks that compare
 table=$WORK/table.md
 ssh-keygen -q -t ecdsa -b 384 -N '' -C trial -f "$WORK/user"      # a key to sign in with, made for this run only
 
@@ -79,6 +79,21 @@ look() {      # TITLE KEYS-ON-DISK OFFERED ORDER SIGN-IN STATUS SCHEMA: compares
   must "$n: cloud-init schema" "$schema" "$7"
   echo "| $1 | $keys | $(kinds <<< "$offer") | $order | $login | $status | $schema |" >> "$table"
 }
+series() {    # NAME TITLE early|quiet: four first boots with the workaround of the issue. sshd and runcmd run side by side here, so who is
+              # faster decides about port 22. That is counted, not checked.
+  local i closed=0 in=0 err=0 tries=
+  for i in 1 2 3 4; do
+    disk "$1-$i" "$IMAGE" qcow2
+    boot "$1-$i" "$1-$i" "trial-$1-$i" "$u/issue-workaround.yaml" "$3"
+    echo "== $2, boot $i of 4"
+    must "$1-$i: host keys on the disk" "$keys" ECDSA-384
+    must "$1-$i: cloud-init schema" "$schema" "$empty"
+    [ -n "$offer" ] || closed=$((closed+1)); [ $login = no ] || in=$((in+1)); [[ $status != error* ]] || err=$((err+1))
+    tries="$tries $(awk '/sshd: no hostkeys available/ {n = $1} END {print n + 0}' "$d/facts")"
+    echo "seen $1-$i: port 22 offers ${offer:-nothing}, sign-in $login, cloud-init status $status, starts of sshd that failed without a host key: ${tries##* }"
+  done
+  echo "| $2, 4 first boots | ECDSA-384 | nothing in $closed of 4 | sshd failed$tries times before the key was there | yes in $in of 4 | error in $err of 4 | $schema |" >> "$table"
+}
 shared() { local n=0 k; for k in $(prints "$1"); do [[ " $(prints "$2") " == *" $k "* ]] && n=$((n+1)); done; echo $n; }   # keys that two boots have in common
 
 # ---- the image as it comes, and a copy with the two files of the pull request
@@ -94,23 +109,14 @@ sed '/^ssh_genkeytypes:/d' "$u/bootcmd.yaml" > "$WORK/without-genkeytypes.yaml"
 
 # ---- the boots
 normal="ECDSA-256 ED25519-256 RSA-3072"; empty='ssh_genkeytypes: \[\] *'; unknown="*'ssh_genkeybits' was unexpected*"
-# Ubuntu starts sshd with the first connection (ssh.socket), Debian starts it at boot (ssh.service)
-if [ "$LOGIN" = ubuntu ]; then late=ECDSA-384; can=yes; else late=; can=no; fi
-
 disk default "$IMAGE" qcow2
 boot default default trial-a "$u/none.yaml" early
 look "default settings" "$normal" "$normal" before yes done valid
 
-disk issue-quiet "$IMAGE" qcow2
-boot issue-quiet issue-quiet trial-b "$u/issue-workaround.yaml" quiet
-look "workaround of the issue, nobody connects during the boot" ECDSA-384 "$late" after "$can" 'error*' "$empty"
-
-disk issue-early "$IMAGE" qcow2
-boot issue-early issue-early trial-c "$u/issue-workaround.yaml" early
-look "workaround of the issue, a client connects during the boot" ECDSA-384 "" after no 'error*' "$empty"
-
-boot issue-early-2 issue-early trial-c "$u/issue-workaround.yaml" early
-look "the same machine, second boot" ECDSA-384 ECDSA-384 before yes 'degraded done' "$empty"
+series issue-quiet "workaround of the issue, nobody connects during the boot" quiet
+series issue-early "workaround of the issue, a client asks from power-on on" early
+boot issue-again issue-early-4 trial-issue-early-4 "$u/issue-workaround.yaml" early
+look "workaround of the issue, second boot" ECDSA-384 ECDSA-384 before yes 'degraded done' "$empty"
 
 disk issue-used "$WORK/default.qcow2" qcow2
 boot issue-used issue-used trial-d "$u/issue-workaround.yaml" quiet
@@ -134,9 +140,13 @@ boot bootcmd-used bootcmd-used trial-g "$u/bootcmd.yaml" early
 look "bootcmd, image with host keys" "ECDSA-384 RSA-4096" "ECDSA-384 RSA-4096" before yes done valid
 must "bootcmd-used: keys of the image that are still there" "$(shared default bootcmd-used)" 0
 
-disk bootcmd-sshd "$IMAGE" qcow2
-boot bootcmd-sshd bootcmd-sshd trial-h "$u/bootcmd-with-sshd-settings.yaml" early
-look "bootcmd with the sshd settings of the issue" ECDSA-384 ECDSA-384 before yes done valid
+disk bootcmd-files "$IMAGE" qcow2
+boot bootcmd-files bootcmd-files trial-h "$u/bootcmd-and-write_files.yaml" early
+look "bootcmd and the write_files part of the issue" "ECDSA-384 RSA-4096" ECDSA-384 before yes done valid
+
+disk bootcmd-p384 "$IMAGE" qcow2
+boot bootcmd-p384 bootcmd-p384 trial-n "$u/bootcmd-p384-only-and-write_files.yaml" early
+look "the same, only the P-384 key" ECDSA-384 ECDSA-384 before yes done valid
 
 disk without-deletekeys "$IMAGE" qcow2
 boot without-deletekeys without-deletekeys trial-i "$WORK/without-deletekeys.yaml" early
@@ -155,7 +165,8 @@ boot request-patched request-patched trial-l "$u/request.yaml" early
 look "ssh_genkeybits, with the patch of pull request 7426" "ECDSA-384 RSA-4096" "ECDSA-384 RSA-4096" before yes done valid
 
 boot request-patched-new-id request-patched trial-m "$u/request.yaml" early
-look "the same machine, new instance-id" "ECDSA-384 RSA-4096" "ECDSA-384 RSA-4096" before yes done valid
+look "the same, new instance-id" "ECDSA-384 RSA-4096" "ECDSA-384 RSA-4096" before yes done valid
+must "request-patched-new-id: keys that are the same as before" "$(shared request-patched request-patched-new-id)" 0
 
 echo "versions in all boots: $(cat "$WORK"/*/facts | sed -n 's/^FIELD versions //p' | sort | uniq -c)"
 echo "SUMMARY boots planned=$planned_boots measured=$boots, checks planned=$planned measured=$measured bad=$bad"

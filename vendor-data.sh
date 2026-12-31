@@ -29,9 +29,10 @@ echo "== what the boot wrote about host keys"
 journalctl -b --no-pager -o cat -u 'cloud-*' -u ssh.service | grep -E 'already exists|Overwrite|privilege separation|no hostkeys|Unable to load host key|Failed to run|Failed running|failed schema' | sort | uniq -c
 echo "== order"
 journalctl -b --no-pager -o short-unix -u 'cloud-*' -u ssh.socket -u ssh.service -u sshd-keygen.service -u sysinit.target -u sockets.target |
-  grep -E 'systemd\[1\]: ' | grep -E 'Listening|Starting|Started|Finished|Reached|skipped|Failed|repeated' | head -n 40
+  grep -E 'systemd\[1\]: ' | grep -E 'Listening|Starting|Started|Finished|Reached|skipped|Failed|repeated' | head -n 60
 echo "== state of the units now"
 for u in ssh.socket ssh.service sshd-keygen.service; do echo "$u $(systemctl is-enabled $u 2>&1 | tail -n 1) $(systemctl is-active $u)"; done
+echo "ssh.service is wanted by: $(systemctl show -p WantedBy --value ssh.service)"
 echo "cloud-init-per: $(cat /var/lib/cloud/instance/sem/bootper.hostkeys.instance 2>&1 | tr '\t' ' ')"
 
 echo "== for the script"
