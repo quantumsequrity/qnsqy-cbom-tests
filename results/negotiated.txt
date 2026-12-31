@@ -1,3 +1,7 @@
+Counted in the logs of the servers, both builds together.
+"before" does not offer sntrup at all (offer-before.txt), "after" offers it in front of curve25519 (offer-after.txt).
+So on the default server every curve25519-sha256 line is from "before", and every sntrup line is from "after".
+
 sntrup:       4 algorithm: (no match);      2 algorithm: sntrup761x25519-sha512@openssh.com;      2 host key algorithm: ssh-ed25519;
 g16:       6 algorithm: diffie-hellman-group16-sha512;      6 host key algorithm: ssh-ed25519;
 old:       6 algorithm: diffie-hellman-group14-sha1;      6 host key algorithm: ssh-rsa;
