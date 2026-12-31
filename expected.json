@@ -168,5 +168,15 @@
    "not reported: key-exchange:X25519 (TLS 1.2)"
   ],
   []
+ ],
+ "Java 17.0.21 | DSA certificate | tls-deprecated-elliptic-curve": [
+  [
+   "reported, not there: key-exchange:P-256",
+   "reported, not there: key-exchange:X25519"
+  ],
+  [
+   "reported, not there: key-exchange:P-256",
+   "reported, not there: key-exchange:X25519"
+  ]
  ]
 }

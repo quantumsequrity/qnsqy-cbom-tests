@@ -20,6 +20,8 @@ print("%-46s %-14s %-24s %-14s" % ("all", right(d, "differs"), right(c, "differs
 
 
 def cause(x, text):
+    if x["special"] == "DSA certificate":
+        return "server answers in TLS 1.3, where its DSA certificate cannot be used: reported, but no handshake can finish"
     if "certificate:" in text:
         return "certificate in TLS 1.3 not reported"
     if x["special"] == "TLS 1.2 only, P-384 certificate":
