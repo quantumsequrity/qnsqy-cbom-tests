@@ -47,14 +47,15 @@ jobs:
           get https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0 crane.tar.gz
           get https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6 oras.tar.gz
           get https://github.com/project-zot/zot/releases/download/v2.1.24/zot-linux-amd64 7492e83683ed74ec5ca1b62217a96d0f1ed281b78d13249fabffed4d4dabb1fa bin/zot
-          tar xzf crane.tar.gz -C bin crane; tar xzf oras.tar.gz -C bin oras; chmod 755 bin/zot
+          get https://github.com/containerd/containerd/releases/download/v2.4.4/containerd-static-2.4.4-linux-amd64.tar.gz 5524fcfb7c16530df6f1301a721dad58755c1bde9101a636bfa2faaab4ecc7cc containerd.tar.gz
+          tar xzf crane.tar.gz -C bin crane; tar xzf oras.tar.gz -C bin oras; tar xzf containerd.tar.gz -C bin --strip-components=1 bin/containerd bin/ctr; chmod 755 bin/zot
           bin/crane pull --platform linux/amd64 --format=oci "$HELLO" bin/hello
           docker pull -q "$DOCKER"; docker pull -q "$SKOPEO"
       - name: With which Go, and with which old settings, the programs were built
         run: |
           docker run --rm -v "$RUNNER_TEMP/bin:/bin-here:ro" -v /usr/bin:/machine:ro "$GO" sh -c '
-            for f in /bin-here/zot-base /bin-here/zot-list /bin-here/zot-smaller /bin-here/zot /bin-here/crane /bin-here/oras /machine/dockerd /machine/podman; do
-              go version -m "$f" | grep -E ": go1|DefaultGODEBUG" || echo "$f: nothing to read"; done'
+            for f in /bin-here/zot-base /bin-here/zot-list /bin-here/zot-smaller /bin-here/zot /bin-here/crane /bin-here/oras /bin-here/containerd /machine/dockerd /machine/podman; do
+              go version -m "$f" | grep -oE "^/.*: go1.*|tls(mlkem|secpmlkem|demote256ecc)=[01]" | xargs; done'
       - name: Trial
         run: |
           set -euo pipefail
@@ -64,4 +65,4 @@ jobs:
         if: always()
         run: |
           s=$(tail -1 "$RUNNER_TEMP/out.txt"); echo "$s"
-          [ "$s" = "planned 80, measured 80, as expected 80" ]
+          [ "$s" = "planned 86, measured 86, as expected 86" ]

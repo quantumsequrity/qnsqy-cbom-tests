@@ -4,7 +4,7 @@
 usage: zot-groups.py FOLDER, with these programs in the folder:
   zot-list     pull request 4912 as it is, with its list of groups      zot-base  the commit before it
   zot-smaller  the same with the smaller change from the review         zot       a released zot, here as a client (sync)
-  crane, oras  released clients                                         hello     an image as a folder, to push and pull
+  crane, oras, containerd, ctr  released clients                        hello     an image as a folder, to push and pull
 The images DOCKER and SKOPEO come from the environment. curl, openssl, podman and a second docker are those of the machine.
 
 Between client and zot stands a relay. It reads what is in clear text at the start of a TLS connection: the groups that the client
@@ -30,6 +30,7 @@ EXPECTED = {
     "docker, image":    (HYBRID,        P256HYBRID + RETRY,     HYBRID),
     "containerd":       (HYBRID,        P256HYBRID + RETRY,     HYBRID),
     "podman, machine":  ("X25519",      P384 + RETRY,           P384 + RETRY),
+    "podman, machine, GODEBUG=tlsmlkem=1": (HYBRID, P384 + RETRY, HYBRID),
     "skopeo, image":    (HYBRID,        P256HYBRID + RETRY,     HYBRID),
     "zot sync":         (HYBRID,        P256HYBRID + RETRY,     HYBRID),
     # controls: openssl with one group alone
@@ -106,7 +107,7 @@ class Relay:
 
 
 # ---- servers and clients
-def quiet(*command): return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+def quiet(*command): subprocess.run(command, check=True, capture_output=True)
 
 def certificate():
     ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384", "-nodes", "-days", "2"]
@@ -128,13 +129,13 @@ def serve(program, port, mode="", **more):    # starts a zot and waits until its
         except OSError: time.sleep(0.2)
     sys.exit(f"{program} {mode} does not start:\n" + open(folder + "/log").read()[-3000:])
 
-INSIDE = "zot-groups-docker"                  # a container with a docker of its own, in it also its containerd
-def docker_inside():
-    quiet("docker", "run", "-d", "--privileged", "--name", INSIDE, "--add-host", "zot.test:host-gateway", "-v", f"{CERTS}:{CERTS}:ro", DOCKER)
+BOX = "zot-groups-"                           # containers in which another docker and a containerd run
+def box(name, options, ready):
+    subprocess.run(["docker", "run", "-d", "--privileged", "--name", BOX + name, "--add-host", "zot.test:host-gateway", "-v", f"{CERTS}:{CERTS}:ro", "-v", f"{BIN}:/w:ro", *options, DOCKER], stdout=subprocess.DEVNULL)
     for _ in range(60):
-        if subprocess.run(["docker", "exec", INSIDE, "docker", "info"], capture_output=True).returncode == 0: return
+        if subprocess.run(["docker", "exec", BOX + name, *ready], capture_output=True).returncode == 0: return
         time.sleep(1)
-    sys.exit("the docker in the image does not start")
+    print(f"{name} does not start in its container, its last lines:", flush=True); subprocess.run(["docker", "logs", "--tail", "8", BOX + name])
 
 def clients(port, mirror):
     host = f"zot.test:{port}"; image = host + "/hello:1"; certs = f"{CERTS}/{host}"
@@ -144,9 +145,10 @@ def clients(port, mirror):
         "curl": ["curl", "-fsSv", "-o", "/dev/null", "--cacert", CA, f"https://{host}/v2/hello/manifests/1"],
         "oras": [BIN + "/oras", "manifest", "fetch", "--ca-file", CA, image],
         "docker, machine": ["docker", "pull", image],
-        "docker, image": ["docker", "exec", INSIDE, "docker", "pull", image],
-        "containerd": ["docker", "exec", INSIDE, "ctr", "-a", "/run/docker/containerd/containerd.sock", "images", "pull", "--hosts-dir", CERTS, image],
+        "docker, image": ["docker", "exec", BOX + "docker", "docker", "pull", image],
+        "containerd": ["docker", "exec", BOX + "containerd", "/w/ctr", "images", "pull", "--hosts-dir", CERTS, image],
         "podman, machine": ["podman", "pull", "--cert-dir", certs, image],
+        "podman, machine, GODEBUG=tlsmlkem=1": ["env", "GODEBUG=tlsmlkem=1", "podman", "pull", "--cert-dir", certs, image],
         "skopeo, image": ["docker", "run", "--rm", "--add-host", "zot.test:host-gateway", "-v", f"{CERTS}:{CERTS}:ro", "--entrypoint", "skopeo", SKOPEO, "inspect", "--cert-dir", certs, "docker://" + image],
         "zot sync": ["curl", "-fsS", "-o", "/dev/null", f"http://127.0.0.1:{mirror}/v2/hello/manifests/1"],
         "only " + HYBRID: [*one_group, HYBRID],
@@ -172,12 +174,14 @@ def run(relay, name, command):                # one client: what the relay saw, 
 
 certificate()
 quiet("sudo", "mkdir", "-p", CERTS)
-docker_inside()
+box("docker", [], ["docker", "info"])
+box("containerd", ["--tmpfs", "/var/lib/containerd", "--entrypoint", "/w/containerd"], ["/w/ctr", "version"])
 print("== versions")
 for name, command in {"crane": [BIN + "/crane", "version"], "curl": ["curl", "--version"], "oras": [BIN + "/oras", "version"], "openssl": ["openssl", "version"], "podman, machine": ["podman", "--version"],
-                      "docker, machine": ["docker", "version", "--format", "{{.Server.Version}}, {{.Server.GoVersion}}"], "docker, image": ["docker", "exec", INSIDE, "docker", "version", "--format", "{{.Server.Version}}, {{.Server.GoVersion}}"],
-                      "containerd": ["docker", "exec", INSIDE, "containerd", "--version"], "skopeo, image": ["docker", "run", "--rm", "--entrypoint", "skopeo", SKOPEO, "--version"]}.items():
-    print(f"{name}: {quiet(*command).splitlines()[0]}")
+                      "docker, machine": ["docker", "version", "--format", "{{.Server.Version}}, {{.Server.GoVersion}}"], "docker, image": ["docker", "exec", BOX + "docker", "docker", "version", "--format", "{{.Server.Version}}, {{.Server.GoVersion}}"],
+                      "containerd": [BIN + "/containerd", "--version"], "skopeo, image": ["docker", "run", "--rm", "--entrypoint", "skopeo", SKOPEO, "--version"]}.items():
+    done = subprocess.run(command, capture_output=True, text=True)
+    print(f"{name}: {(done.stdout or done.stderr or 'nothing').splitlines()[0]}")
 
 port = 20000
 zot = serve("zot-base", port); base = Relay(port + 1, port)
