@@ -1,0 +1,44 @@
+# No secrets, nothing is uploaded.
+name: tikv-groups
+on:
+  push:
+    branches: [tikv-groups]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # pingcap/pd:v8.5.8 and pingcap/tikv:v8.5.8 of 27 August 2026
+      PD: docker.io/pingcap/pd@sha256:424e896800e42e1b7eb585b604c8daa3454110d0f0df5ab41f7c5f49164d3aef
+      TIKV: docker.io/pingcap/tikv@sha256:ab84580b6795868940231aa778a34b082d19e4417e6d66f755c609bebdbbfd69
+      # golang:1.27.5-alpine
+      GO: docker.io/library/golang@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+      # debian:13-slim, OpenSSL is added from Debian
+      BASE: docker.io/library/debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+      CLIENT: tikv-groups-client
+      ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Images
+        run: |
+          set -eux
+          df -h / | tail -1
+          for i in "$PD" "$TIKV" "$GO" "$BASE"; do docker pull -q "$i"; done
+          printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl ca-certificates\n' "$BASE" | docker build -q -t "$CLIENT" -
+          df -h / | tail -1
+      - name: Trial
+        run: |
+          set -euo pipefail
+          script=$(find "$GITHUB_WORKSPACE" -name tikv-groups.sh -print -quit)
+          [ -n "$script" ] || { echo "tikv-groups.sh is not in the repository"; exit 1; }
+          bash "$script" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured lines
+        if: always()
+        run: |
+          s=$(grep '^SUMMARY' "$RUNNER_TEMP/out.txt" | tail -1); echo "$s"
+          [ "$s" = "SUMMARY planned=15 measured=15 bad=0" ]
