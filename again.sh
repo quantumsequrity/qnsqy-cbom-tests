@@ -22,6 +22,15 @@ done < images.tsv
 # The images stay until here: handshake.sh takes the copies that are pulled.
 bash handshake.sh "${refs[@]}" > out/data/handshake.tsv 2> out/data/handshake.err || bad=1
 wc -l < out/data/handshake.tsv
+# Where the library can do the hybrid and the settings of the system leave it
+# out: the line that the article gives, and then the same test again.
+while IFS=$'\t' read -r ref version _ group; do
+  [[ "$version" =~ ^OpenSSL\ (3\.[5-9]|3\.[1-9][0-9]|[4-9])\. ]] && [[ "$group" = x25519 ]] || continue
+  name=${ref##*/}; name=${name%%:*}; mkdir -p "one/$name" out/data/switch
+  printf 'FROM %s\nUSER 0\nRUN if command -v dnf; then dnf -y install crypto-policies-scripts; else microdnf -y install crypto-policies-scripts; fi && update-crypto-policies --set DEFAULT:PQ\n' "$ref" > "one/$name/Dockerfile"
+  { timeout 900 docker build --progress=plain -t "try-$name" "one/$name" > "out/data/switch/$name.log" 2>&1; echo "build $?"; bash handshake.sh "try-$name"; } > "out/data/switch/$name.txt" 2>&1 < /dev/null
+  echo "$name: one line more"
+done < <(sort -u out/data/handshake.tsv)
 tar -C out -czf out/part.tar.gz data
 openssl enc -aes-256-ctr -pbkdf2 -iter 200000 -salt -pass env:STUDY_KEY -in out/part.tar.gz -out out/part.enc && rm -rf out/part.tar.gz out/data
 exit $bad

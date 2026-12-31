@@ -38,7 +38,9 @@ done
 chmod 755 "$work" "$work/glibc" "$work/musl"
 
 for image in "${images[@]}"; do
-  "$docker" pull -q --platform "$platform" "$image" > /dev/null 2>&1 < /dev/null || { printf '%s\tcannot be pulled\n' "$image"; continue; }
+  # An image that is only on this device is taken as it is.
+  "$docker" pull -q --platform "$platform" "$image" > /dev/null 2>&1 < /dev/null || "$docker" image inspect "$image" > /dev/null 2>&1 ||
+    { printf '%s\tcannot be pulled\n' "$image"; continue; }
   # Where the image keeps the library: from its list of files, so that it works
   # for images without a shell too.
   box="$("$docker" create --platform "$platform" "$image" none 2> /dev/null < /dev/null)"
