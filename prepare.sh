@@ -34,6 +34,10 @@ openssl ecparam -name prime256v1 -genkey -noout -out sign/ec.key
 MSYS_NO_PATHCONV=1 openssl req -x509 -key sign/ec.key -subj /CN=trial -days 3 -out sign/ec.crt
 sed 's/EC PRIVATE KEY/PD NUCLEI USER PRIVATE KEY/' sign/ec.key > sign/key.pem
 sed 's/CERTIFICATE/PD NUCLEI USER CERTIFICATE/' sign/ec.crt > sign/cert.pem
-cp -r templates signed
-NUCLEI_USER_CERTIFICATE=sign/cert.pem NUCLEI_USER_PRIVATE_KEY=sign/key.pem "${NUCLEI:-nuclei}" -sign -t "$PWD/signed" -duc < /dev/null 2>&1 | grep -i signatures
+mkdir signed changed
+cp templates/*.yaml signed/ && cp templates/*.yaml changed/
+patch -s -p1 -d changed < changed.patch          # the changes that README.md explains, tried on the same servers
+for d in signed changed; do
+  NUCLEI_USER_CERTIFICATE=sign/cert.pem NUCLEI_USER_PRIVATE_KEY=sign/key.pem "${NUCLEI:-nuclei}" -sign -t "$PWD/$d" -duc < /dev/null 2>&1 | grep -i signatures
+done
 for f in templates/*.yaml; do [ "$(diff "$f" "signed/${f##*/}" | grep -c '^[<>]')" = 1 ] && tail -n 1 "signed/${f##*/}" | grep -q '^# digest: ' && echo "signed copy: ${f##*/}, one line more"; done

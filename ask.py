@@ -3,7 +3,6 @@ import json, os, re, subprocess
 
 OPENSSL = os.environ.get("OPENSSL", "openssl")
 NUCLEI = os.environ.get("NUCLEI", "nuclei")
-TEMPLATES = "signed"
 CURVE, DH = "tls-deprecated-elliptic-curve", "tls-deprecated-dh-dsa"
 
 # the seven curves of the template: name in the template -> (name for s_client, how s_client prints it, TLS versions in which OpenSSL offers it, number in TLS 1.2)
@@ -140,9 +139,9 @@ def truth(port, sni):
     return {"versions": alive, CURVE: curve, DH: dh, "dhe": seen}
 
 
-def templates(host, port):
-    """What the two templates say. -ms prints a line for "nothing found" too, so a template that did not run is seen as missing."""
-    cmd = [NUCLEI, "-t", os.path.join(os.path.abspath(TEMPLATES), CURVE + ".yaml"), "-t", os.path.join(os.path.abspath(TEMPLATES), DH + ".yaml"),
+def templates(host, port, folder):
+    """What the two templates in this folder say. -ms prints a line for "nothing found" too, so a template that did not run is seen as missing."""
+    cmd = [NUCLEI, "-t", os.path.join(os.path.abspath(folder), CURVE + ".yaml"), "-t", os.path.join(os.path.abspath(folder), DH + ".yaml"),
            "-u", "%s:%d" % (host, port), "-duc", "-ni", "-nc", "-silent", "-ms", "-jsonl", "-or", "-ot"]
     out = run(cmd, timeout=180)
     said = {}

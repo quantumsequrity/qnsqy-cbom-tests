@@ -1,0 +1,53 @@
+--- a/tls-deprecated-elliptic-curve.yaml
++++ b/tls-deprecated-elliptic-curve.yaml
+@@ -17,7 +17,7 @@
+     cwe-id: CWE-327
+   metadata:
+     verified: true
+-    max-request: 9
++    max-request: 13
+   tags: js,ssl,tls,pqc,discovery
+ 
+ javascript:
+@@ -143,15 +143,22 @@
+ 
+       let results = [];
+ 
+-      // Offer every curve, drop the one the server picks, and repeat until it refuses
+-      let offered = Object.keys(CURVES);
+-      while (offered.length > 0) {
+-        let msgs = handshake(clientHello(TLS13_SUITES + ECDSA_SUITES + RSA_SUITES, offered.join(""), SIGALGS, true));
+-        let group = selectedGroup(msgs);
+-        if (!offered.includes(group)) break;
+-        results.push("key-exchange:" + CURVES[group]);
+-        offered = offered.filter(g => g != group);
++      // Offer the curves, drop the one the server picks, and repeat until it refuses
++      function ask(suites, offered, behind, tls13) {
++        while (offered.length > 0) {
++          let groups = offered.concat(behind.filter(g => !offered.includes(g)));
++          let group = selectedGroup(handshake(clientHello(suites, groups.join(""), SIGALGS, tls13)));
++          if (!offered.includes(group)) break;
++          if (!results.includes("key-exchange:" + CURVES[group])) results.push("key-exchange:" + CURVES[group]);
++          offered = offered.filter(g => g != group);
++        }
++        return offered;
+       }
++      // P-224, P-192, secp256k1 and brainpoolP256r1 exist only up to TLS 1.2, so ask for each version on its own
++      ask(TLS13_SUITES, ["001d", "0017", "001f"], [], true);
++      let left = ask(ECDSA_SUITES + RSA_SUITES, ["001d", "0017", "0015", "0013", "0016", "001a"], [], false);
++      // TLS 1.2: many servers use an ECDSA certificate only when its own curve is offered too
++      ask(ECDSA_SUITES + RSA_SUITES, left, ["0017", "0018", "0019"], false);
+ 
+       // TLS 1.3 encrypts the certificate, so read it from a TLS 1.2 handshake
+       let msgs = handshake(clientHello(ECDSA_SUITES, "001d001700180019001500130016001a001b001c001e", SIGALGS, false));
+--- a/tls-deprecated-dh-dsa.yaml
++++ b/tls-deprecated-dh-dsa.yaml
+@@ -34,7 +34,7 @@
+         "ad107e1e9123a9d0d660faa79559c51fa20d64e5683b9fd1b54b1597b61d0a75": "IKE-group-23",
+         "87a8e61db4b6663cffbbd19c651959998ceef608660dd0f25d2ceed4435e3b00": "IKE-group-24"
+       };
+-      let DSS_SUITES = "00a300a2006a004000380032001300bd00c30087004400a1";
++      let DSS_SUITES = "00a300a2006a004000380032001300bd00c300870044";
+       let DHE_RSA_SUITES = "009f009eccaac09fc09e006b0067003900330016008800450015";
+       let SIGALGS = "040105010601080408050806020104020502060202020302";
+ 

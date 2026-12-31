@@ -179,6 +179,7 @@ OLD, N11, N30, N35 = "nginx 1.10.3, OpenSSL 1.0.2 (Ubuntu 16.04)", "nginx 1.24.0
 AP, HA, EN = "Apache 2.4.72, OpenSSL 3.5", "HAProxy 3.3, AWS-LC 4.0.0", "Envoy 1.40.2, BoringSSL"
 DE, DR = "as it comes, P-256 certificate", "as it comes, RSA certificate"
 RSA, EC2 = ("rsa",), ("rsa", "p256")
+P384 = "TLS 1.2 only, P-384 certificate"
 CASES = {
     "openssl": [
         (OLD, DR, [], nginx("nginx-old"), dict(certs=RSA)),
@@ -186,6 +187,7 @@ CASES = {
         (N11, DE, [], nginx("nginx-1.1.1"), {}),
         (N11, DR, [], nginx("nginx-1.1.1"), dict(certs=RSA)),
         (N11, "TLS 1.2 only", ["1.2"], nginx("nginx-1.1.1"), dict(version="1.2")),
+        (N11, P384, ["1.2"], nginx("nginx-1.1.1"), dict(certs=("p384",), version="1.2")),
         (N11, "DHE with a 1024-bit group", ["dhe DHE 1024-bit"], nginx("nginx-1.1.1"), dict(certs=RSA, dh="dh1024", ciphers="HIGH:!aNULL:@SECLEVEL=0")),
         (N11, "DSA certificate", ["dsa"], nginx("nginx-1.1.1"), dict(certs=("dsa",), dh="ffdhe2048")),
         (N30, DE, [], nginx("nginx-3.0"), {}),
@@ -214,12 +216,14 @@ CASES = {
         (HA, DE, [], haproxy, {}),
         (HA, DR, [], haproxy, dict(certs=RSA)),
         (HA, "RSA and P-256 certificates", ["two"], haproxy, dict(certs=EC2)),
+        (HA, P384, ["1.2"], haproxy, dict(certs=("p384",), more="ssl-max-ver TLSv1.2")),
         (HA, "X25519MLKEM768 only", ["mlkem"], haproxy, dict(more="curves X25519MLKEM768")),
         (HA, "needs SNI, asked by name", ["sni"], haproxy, dict(more="strict-sni")),
         (HA, "needs SNI, asked by address", ["sni"], haproxy, dict(more="strict-sni"), "127.0.0.1"),
         (HA, "wants a client certificate", ["client"], haproxy, dict(more="verify required ca-file /w/" + CLIENT)),
         (EN, DE, [], envoy, {}),
         (EN, DR, [], envoy, dict(certs=RSA)),
+        (EN, P384, ["1.2"], envoy, dict(certs=("p384",), version="1.2")),
         (EN, "TLS 1.3 only", ["1.3"], envoy, dict(version="1.3")),
         (EN, "X25519MLKEM768 only", ["mlkem"], envoy, dict(curves=["X25519MLKEM768"])),
         (EN, "P-384 only, P-384 certificate", ["p384"], envoy, dict(certs=("p384",), curves=["P-384"])),
@@ -235,6 +239,7 @@ for v, home in (("1.26.12", "go1.26"), ("1.27.5", "go1.27")):
 G26, G27 = "Go 1.26.12 net/http", "Go 1.27.5 net/http"
 CASES["go-java"] += [
     (G26, "TLS 1.2 only", ["1.2"], go("go1.26"), (("p256",), "-version", "1.2")),
+    (G26, P384, ["1.2"], go("go1.26"), (("p384",), "-version", "1.2")),
     (G26, "Ed25519 certificate", ["ed25519"], go("go1.26"), dict(certs=("ed25519",))),
     (G26, "wants a client certificate", ["client"], go("go1.26"), (("p256",), "-client")),
     (G27, "TLS 1.3 only", ["1.3"], go("go1.27"), (("p256",), "-version", "1.3")),
@@ -250,6 +255,7 @@ for v in ("17.0.21", "21.0.13", "25.0.5"):
 J17, J21, J25 = (java("JAVA_HOME_%s_X64" % n) for n in ("17", "21", "25"))
 CASES["go-java"] += [
     ("Java 17.0.21", "TLS 1.2 only", ["1.2"], J17, dict(version="TLSv1.2")),
+    ("Java 17.0.21", P384, ["1.2"], J17, dict(certs=("p384",), version="TLSv1.2")),
     ("Java 17.0.21", "DHE with a 1024-bit group", ["dhe DHE 1024-bit"], J17, dict(certs=RSA, options=("-Djdk.tls.ephemeralDHKeySize=1024",))),
     ("Java 17.0.21", "DSA certificate", ["dsa"], J17, dict(certs=("dsa",))),
     ("Java 21.0.13", "TLS 1.3 only", ["1.3"], J21, dict(version="TLSv1.3")),
@@ -264,6 +270,7 @@ CASES["gnutls-nss"] = [
     (G7, DE, [], g7, {}),
     (G7, DR, [], g7, dict(certs=RSA)),
     (G7, "TLS 1.2 only", ["1.2"], g7, dict(priority="NORMAL:-VERS-ALL:+VERS-TLS1.2")),
+    (G7, P384, ["1.2"], g7, dict(certs=("p384",), priority="NORMAL:-VERS-ALL:+VERS-TLS1.2")),
     (G7, "Ed25519 certificate", ["ed25519"], g7, dict(certs=("ed25519",))),
     (G7, "DHE with RFC 5114 group 24", ["dhe IKE-group-24 2048-bit"], g7, dict(certs=RSA, dh="group24")),
     (G7, "DSA certificate", ["dsa"], g7, dict(certs=("dsa",), priority="NORMAL:+DHE-DSS:+SIGN-DSA-SHA256:+SIGN-DSA-SHA1")),
@@ -276,6 +283,7 @@ CASES["gnutls-nss"] = [
     (NS, DR, ["cookie"], nss, dict(certs=RSA)),
     (NS, "RSA and P-256 certificates", ["two"], nss, dict(certs=EC2)),
     (NS, "TLS 1.2 only", ["1.2"], nss, (("p256",), "-V", "tls1.2:tls1.2")),
+    (NS, P384, ["1.2"], nss, (("p384",), "-V", "tls1.2:tls1.2")),
     (NS, "TLS 1.3 only", ["1.3"], nss, (("p256",), "-V", "tls1.3:tls1.3")),
     (NS, "P-384 only, P-384 certificate", ["p384"], nss, (("p384",), "-I", "P384")),
     (NS, "wants a client certificate", ["client"], nss, (("p256",), "-r", "-r")),
@@ -286,21 +294,25 @@ CASES["built"] = [
     (M3, DE, [], m3, {}),
     (M3, DR, [], m3, dict(certs=RSA)),
     (M3, "TLS 1.2 only", ["1.2"], m3, (("p256",), "max_version=tls12")),
+    (M3, P384, ["1.2"], m3, (("p384",), "max_version=tls12")),
     (M3, "TLS 1.3 only", ["1.3"], m3, (("p256",), "min_version=tls13")),
     (M3, "P-384 only, P-384 certificate", ["p384"], m3, (("p384",), "groups=secp384r1")),
     (M3, "RSA and P-256 certificates", ["two"], m3, dict(certs=EC2)),
     (M4, DE, [], m4, {}),
     (M4, DR, [], m4, dict(certs=RSA)),
     (M4, "TLS 1.2 only", ["1.2"], m4, (("p256",), "max_version=tls12")),
+    (M4, P384, ["1.2"], m4, (("p384",), "max_version=tls12")),
     (WO, DE, [], wolfssl, (("p256",), "-v", "d")),
     (WO, DR, [], wolfssl, (RSA, "-v", "d")),
     (WO, "TLS 1.2 only", ["1.2"], wolfssl, (("p256",), "-v", "3")),
+    (WO, P384, ["1.2"], wolfssl, (("p384",), "-v", "3")),
     (WO, "TLS 1.3 only", ["1.3"], wolfssl, (("p256",), "-v", "4")),
     (WO, "cookie in the HelloRetryRequest", ["cookie"], wolfssl, (("p256",), "-v", "4", "-J")),
     (WO, "Ed25519 certificate", ["ed25519"], wolfssl, (("ed25519",), "-v", "d")),
     (RU, DE, [], rustls, {}),
     (RU, DR, [], rustls, dict(certs=RSA)),
     (RU, "TLS 1.2 only", ["1.2"], rustls, dict(setting="1.2")),
+    (RU, P384, ["1.2"], rustls, dict(certs=("p384",), setting="1.2")),
     (RU, "X25519MLKEM768 only", ["mlkem"], rustls, dict(setting="mlkem")),
     (RU, "P-384 only, P-384 certificate", ["p384"], rustls, dict(certs=("p384",), setting="p384")),
     (RU, "Ed25519 certificate", ["ed25519"], rustls, dict(certs=("ed25519",))),
@@ -310,6 +322,7 @@ CASES["windows"] = [
     (WIN + ", SslStream", DE, [], windows("sslstream"), {}),
     (WIN + ", SslStream", DR, [], windows("sslstream"), dict(certs=RSA)),
     (WIN + ", SslStream", "TLS 1.2 only", ["1.2"], windows("sslstream"), dict(version="1.2")),
+    (WIN + ", SslStream", P384, ["1.2"], windows("sslstream"), dict(certs=("p384",), version="1.2")),
     (WIN + ", SslStream", "TLS 1.3 only", ["1.3"], windows("sslstream"), dict(version="1.3")),
     (WIN + ", HTTP.sys (IIS)", DE, [], windows("httpsys"), {}),
     (WIN + ", HTTP.sys (IIS)", DR, [], windows("httpsys"), dict(certs=RSA)),
@@ -337,6 +350,12 @@ def stop(p):
         except ProcessLookupError:
             pass
     p.wait(30)
+
+
+def differences(there, said):
+    says = {"DSA-certificate" if x.startswith("DSA-certificate") else x for x in said}      # the number behind it is the cipher suite, no property of the server
+    all_there = there["1.2"] | there["1.3"]
+    return sorted(["not reported: %s (TLS %s)" % (x, ", ".join(v for v in ("1.2", "1.3") if x in there[v])) for x in all_there - says] + ["reported, not there: " + x for x in says - all_there])
 
 
 def words(found):
@@ -374,7 +393,8 @@ def main(group):
             if off or not (t["versions"] or host != NAME):
                 print("NOT AS NAMED %s | %s: %s, TLS %s" % (server, special, off, t["versions"]), flush=True)
                 bad += 1
-            said, raw = ask.templates(host, port)
+            said, raw = ask.templates(host, port, "signed")
+            changed, _ = ask.templates(host, port, "changed")
         finally:
             stop(p)
         for template in (ask.CURVE, ask.DH):
@@ -383,18 +403,16 @@ def main(group):
                 bad += 1
                 continue
             there = {v: t[template][v] for v in ("1.2", "1.3")}
-            # the number behind "DSA-certificate:" is the cipher suite, which is not a property of the server
-            says = {"DSA-certificate" if x.startswith("DSA-certificate") else x for x in said[template]}
-            missing, extra = (there["1.2"] | there["1.3"]) - says, says - (there["1.2"] | there["1.3"])
             key = "%s | %s | %s" % (server, special, template)
-            verdict = "same" if not missing and not extra else "DIFFERS"
-            named = EXPECTED.get(key)
-            now = sorted(["not reported: " + x + " (TLS " + ", ".join(v for v in ("1.2", "1.3") if x in there[v]) + ")" for x in missing] + ["reported, not there: " + x for x in extra])
-            if (named or []) != now:
+            now, then = differences(there, said[template]), differences(there, changed.get(template, {"no answer"}))
+            verdict = "DIFFERS" if now else "same"
+            if EXPECTED.get(key, [[], []]) != [now, then]:
                 bad += 1
-            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], says=sorted(said[template]), differs=now))
+            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], says=sorted(said[template]), differs=now, changed_says=sorted(changed.get(template, {"no answer"})), changed_differs=then))
             print("%-8s %s | %s | %s | there: 1.2 [%s] 1.3 [%s]%s | says: %s%s" % (verdict, server, special, "curves" if template == ask.CURVE else "dh-dsa", words(there["1.2"]), words(there["1.3"]),
                   " " + str(t["dhe"]) if template == ask.DH and t["dhe"] else "", words(said[template]), " | " + "; ".join(now) if now else ""), flush=True)
+            if now or then:
+                print("         with changed.patch: %s" % ("; ".join(then) or "same"), flush=True)
     with open("results/%s.json" % (os.environ.get("RESULT") or group), "w") as f:
         json.dump(dict(planned=2 * len(cases), results=results), f, indent=1)
     print("planned %d answers (%d cases, 2 templates), measured %d, different %d, not as described %d" % (2 * len(cases), len(cases), len(results), sum(1 for r in results if r["differs"]), bad))
