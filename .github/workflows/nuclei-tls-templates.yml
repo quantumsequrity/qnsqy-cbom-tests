@@ -80,7 +80,7 @@ jobs:
           done
           git clone -q --depth 1 -b v5.9.6-stable https://github.com/wolfSSL/wolfssl
           [ "$(git -C wolfssl rev-parse HEAD)" = e45c9bb894c69176b7c1b8c45aa04fbe258a3370 ]
-          (cd wolfssl && ./autogen.sh && ./configure --enable-curve25519 --enable-ed25519 --disable-shared --enable-static --disable-crypttests && make -j4 examples/server/server) > build-wolfssl.txt 2>&1 || { tail -n 30 build-wolfssl.txt; exit 1; }
+          (cd wolfssl && ./autogen.sh && ./configure --enable-curve25519 --enable-ed25519 --enable-hrrcookie --disable-shared --enable-static --disable-crypttests && make -j4 examples/server/server) > build-wolfssl.txt 2>&1 || { tail -n 30 build-wolfssl.txt; exit 1; }
           (cd servers/rustls && cargo build -q --release && cp target/release/server ../../rustls-server && cargo tree --depth 1)
 
       - name: the cases of this job
@@ -119,11 +119,10 @@ jobs:
         shell: pwsh
         run: |
           Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 tls.example.test"
-          New-Item -ItemType Directory certs | Out-Null
           foreach ($c in @(@("rsa", "RSA", 2048), @("p256", "ECDSA_nistP256", 256), @("p384", "ECDSA_nistP384", 384))) {
-            $x = New-SelfSignedCertificate -DnsName tls.example.test -Subject "CN=tls.example.test, O=$($c[0])" -KeyAlgorithm $c[1] -KeyLength $c[2] -CertStoreLocation Cert:\LocalMachine\My
-            Set-Content -NoNewline "certs/$($c[0]).thumb" $x.Thumbprint
+            New-SelfSignedCertificate -DnsName tls.example.test -Subject "CN=tls.example.test, O=$($c[0])" -KeyAlgorithm $c[1] -KeyLength $c[2] -CertStoreLocation Cert:\LocalMachine\My | Out-Null
           }
+          Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -like "*tls.example.test*" | Format-Table Subject, SignatureAlgorithm, HasPrivateKey
           Get-ComputerInfo OsName, OsVersion, OsHardwareAbstractionLayer | Format-List
           (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
           Get-TlsEccCurve; $PSVersionTable.PSVersion.ToString()

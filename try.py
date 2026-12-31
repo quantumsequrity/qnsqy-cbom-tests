@@ -73,7 +73,9 @@ def envoy(port, certs=("p256",), version=None, curves=None, client=False):
     if client:
         tls["validation_context"] = {"trusted_ca": {"filename": "/w/" + CLIENT}}
     chain = {"transport_socket": {"name": "tls", "typed_config": {"@type": kind + "transport_sockets.tls.v3.DownstreamTlsContext", "require_client_certificate": client, "common_tls_context": tls}},
-             "filters": [{"name": "answer", "typed_config": {"@type": kind + "filters.network.direct_response.v3.Config", "response": {"inline_string": "ok"}}}]}
+             "filters": [{"name": "http", "typed_config": {"@type": kind + "filters.network.http_connection_manager.v3.HttpConnectionManager", "stat_prefix": "x",
+                          "route_config": {"virtual_hosts": [{"name": "x", "domains": ["*"], "routes": [{"match": {"prefix": "/"}, "direct_response": {"status": 200, "body": {"inline_string": "ok"}}}]}]},
+                          "http_filters": [{"name": "router", "typed_config": {"@type": kind + "filters.http.router.v3.Router"}}]}}]}
     f = conf("envoy.json", json.dumps({"static_resources": {"listeners": [{"name": "l", "address": {"socket_address": {"address": "127.0.0.1", "port_value": port}}, "filter_chains": [chain]}]}}))
     return docker("envoy", "-c", "/w/" + f, "-l", "warning", "--concurrency", "1", entry="envoy")
 
@@ -134,14 +136,9 @@ def rustls(port, certs=("p256",), setting="-"):
     return [W + "/rustls-server", str(port), certs[0], setting]
 
 
-def s_server(port, certs=("p256",), *more):
-    return ["sh", "-c", 'sleep 600 | exec openssl s_server "$@"', "s_server", "-accept", "127.0.0.1:%d" % port, "-cert", "certs/%s.crt" % certs[0], "-key", "certs/%s.key" % certs[0], *more]
-
-
 def windows(kind):
     def start(port, certs=("p256",), version=""):
-        thumb = open("certs/%s.thumb" % certs[0]).read().strip()
-        return ["pwsh", "-NoProfile", "-File", "servers/windows.ps1", "-Kind", kind, "-Port", str(port), "-Thumb", thumb, "-Version", version]
+        return ["pwsh", "-NoProfile", "-File", "servers/windows.ps1", "-Kind", kind, "-Port", str(port), "-Cert", certs[0], *(["-Version", version] if version else [])]
     return start
 
 
@@ -211,7 +208,6 @@ CASES = {
         (AP, "RSA and P-256 certificates", ["two"], apache, dict(certs=EC2)),
         (AP, "P-384 only, P-384 certificate", ["p384"], apache, dict(certs=("p384",), groups="P-384")),
         (AP, "wants a client certificate", ["client"], apache, dict(client=True)),
-        ("OpenSSL 3.5.5 s_server", "cookie in the HelloRetryRequest", ["cookie"], s_server, (("p256",), "-stateless", "-quiet")),
     ],
     "go-java": [],
     "others": [
@@ -302,7 +298,6 @@ CASES["built"] = [
     (WO, "TLS 1.3 only", ["1.3"], wolfssl, (("p256",), "-v", "4")),
     (WO, "cookie in the HelloRetryRequest", ["cookie"], wolfssl, (("p256",), "-v", "4", "-J")),
     (WO, "Ed25519 certificate", ["ed25519"], wolfssl, (("ed25519",), "-v", "d")),
-    (WO, "P-384 only, P-384 certificate", ["p384"], wolfssl, (("p384",), "-v", "d", "--force-curve", "SECP384R1")),
     (RU, DE, [], rustls, {}),
     (RU, DR, [], rustls, dict(certs=RSA)),
     (RU, "TLS 1.2 only", ["1.2"], rustls, dict(setting="1.2")),
