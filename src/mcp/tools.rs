@@ -245,8 +245,9 @@ static TOOLS: &[Tool] = &[
             takes(
                 "horizon",
                 Kind::Number(2000, 2300, None),
-                "The year from which a quantum computer is reckoned with. Without it: 2035, a date \
-                 of policy (NIST IR 8547), not a forecast.",
+                "The year from which a quantum computer is reckoned with. Without it: 2032, a date \
+                 of policy (NIST plans to disallow RSA and elliptic curves after it), not a \
+                 forecast.",
             ),
             OFFSET,
             LIMIT,
@@ -1129,7 +1130,7 @@ fn scenario(arguments: &Arguments, now: i64) -> Result<Option<Scenario>, Refusal
         start,
         data_years,
         migration_years,
-        horizon: horizon.unwrap_or(plan::YEAR_OF_IR_8547),
+        horizon: horizon.unwrap_or(plan::YEAR_OF_NIST),
         horizon_chosen: horizon.is_some(),
     }))
 }

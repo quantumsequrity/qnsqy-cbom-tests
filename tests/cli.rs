@@ -587,7 +587,7 @@ fn a_plan_is_made_from_a_cbom_in_three_forms() {
         "--migration-years",
         "5",
     ]);
-    assert!(text(&with.stdout).contains("6 years too long"));
+    assert!(text(&with.stdout).contains("9 years too long"));
 
     // The input is not a CBOM.
     let other = dir.path().join("other.json");
@@ -647,6 +647,70 @@ fn commands_that_write(root: &str, older: &str, report: &str) -> Vec<Vec<String>
     .iter()
     .map(|words| words.iter().map(|word| (*word).to_string()).collect())
     .collect()
+}
+
+#[test]
+fn a_cbom_with_replaced_dates_of_nist_is_judged_again_for_what_is_made_from_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    let tree = dir.path().join("tree");
+    fs::create_dir(&tree).unwrap();
+    fs::write(tree.join("sshd_config"), "HostKeyAlgorithms ssh-ed25519\n").unwrap();
+    let (new, old, sbom) = (path("new.json"), path("old.json"), path("sbom.json"));
+    let scan = |to: &str| {
+        let words = ["scan", tree.to_str().unwrap(), "--vulnerabilities", "-q"];
+        assert_eq!(code(&run(&[&words[..], &["-o", to]].concat())), 0);
+    };
+    scan(&new);
+    scan(&old);
+    // As version 1.2.0 wrote it.
+    let (now, before) = (
+        "NIST: deprecated since 30 December 2026, disallowed after 2027",
+        "NIST IR 8547: deprecated after 2030, disallowed after 2035",
+    );
+    let written = fs::read_to_string(&old).unwrap();
+    assert!(written.matches(now).count() > 1, "{written}");
+    let written = written
+        .replace(now, before)
+        .replace("[high]", "[medium]")
+        .replace(
+            "deprecated since 2026-12-30; disallowed after 2027",
+            "deprecated after 2030; disallowed after 2035",
+        );
+    let mut document: Value = serde_json::from_str(&written).unwrap();
+    for component in document["components"].as_array_mut().unwrap() {
+        if let Some(list) = component["properties"].as_array_mut() {
+            list.retain(|one| one["name"] != "qnsqy-cbom:nist-transition");
+        }
+    }
+    fs::write(&old, document.to_string()).unwrap();
+    fs::write(
+        &sbom,
+        r#"{"bomFormat":"CycloneDX","specVersion":"1.6","version":1,"components":[]}"#,
+    )
+    .unwrap();
+    let before = fs::read(&old).unwrap();
+    for words in [
+        vec!["assess", &old, "-f", "cyclonedx"],
+        vec!["merge", &sbom, &old],
+        vec!["merge", "--join", &old, &new],
+        vec!["merge", "--join", &new, &old],
+    ] {
+        let result = run(&words);
+        assert_eq!(code(&result), 0, "{words:?}: {}", text(&result.stderr));
+        let shown = text(&result.stdout);
+        assert!(!shown.contains("2035"), "{words:?}: {shown}");
+        assert!(!shown.contains("after 2030"), "{words:?}: {shown}");
+        assert!(shown.contains(now), "{words:?}: {shown}");
+        assert!(shown.contains("\"qnsqy-cbom:nist-ir-8547\""), "{words:?}");
+        assert!(!shown.contains("quantum/signature [medium]"), "{words:?}");
+        let note = text(&result.stderr).contains("made again with the dates");
+        assert_eq!(note, words[0] == "merge", "{words:?}");
+    }
+    // Nothing is said, and nothing done, where the dates are those of today.
+    let result = run(&["merge", &sbom, &new]);
+    assert!(!text(&result.stderr).contains("made again"));
+    assert_eq!(fs::read(&old).unwrap(), before);
 }
 
 #[test]

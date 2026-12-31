@@ -514,8 +514,8 @@ pub struct PlanArgs {
     pub migration_years: Option<u16>,
 
     /// The year from which a quantum computer is to be reckoned with in that
-    /// scenario. Default: 2035, the year after which NIST IR 8547 no longer
-    /// allows the algorithms that it would break
+    /// scenario. Default: 2032, the year after which NIST plans to disallow
+    /// RSA and elliptic curves in general
     #[arg(long, value_name = "YEAR", value_parser = clap::value_parser!(u16).range(2000..=2300))]
     pub horizon: Option<u16>,
 

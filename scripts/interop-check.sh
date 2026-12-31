@@ -356,7 +356,7 @@ expect_jq rsa "an encrypted PKCS#8 key gives PBKDF2, AES and the iteration count
   '[.components[] | select((.cryptoProperties.relatedCryptoMaterialProperties.format // "") == "PKCS#8 encrypted (PEM)") | '"$(prop protection.kdf.iterations)"'] | any(. == "100000")'
 expect_name rsa "legacy PEM encryption is reported as a single MD5 pass" "EVP_BytesToKey-MD5"
 expect_name ec "EC private key, curve read" "EC-P-256 private key"
-expect_jq ec "a certificate valid past 2035 is flagged" \
+expect_jq ec "a certificate valid past the year of its algorithm is flagged" \
   '[.components[] | select(.name | contains("long-lived.test")) | .properties[] | select(.name == "qnsqy-cbom:finding") | .value] | any(startswith("lifecycle/valid-past-disallow-date"))'
 expect_jq ec "a certificate request is read" '[.components[] | select(.name | startswith("certificate request"))] | length == 1'
 expect_name ed25519 "Ed25519 private key" "Ed25519 private key"

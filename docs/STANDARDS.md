@@ -34,7 +34,9 @@ The CycloneDX registry of algorithm families differs between the 1.7 release and
 
 | Document | What is taken from it |
 |---|---|
-| NIST IR 8547, Transition to Post-Quantum Cryptography Standards | Which classical public-key algorithms are deprecated after 2030 and disallowed after 2035 (its tables 2 and 4), the end of SHA-1 and of the hash functions with 112 bits of security in 2030 (section 4.1.3 and note 4), and the categories of the hash functions (table 8) |
+| NIST, [Cryptographic Algorithm Transitions](https://csrc.nist.gov/projects/crypto-transitions), 30 December 2026, with its data `crypto-status.json` | From when on each algorithm is deprecated and disallowed, by its curve, size, group and hash function. "The statuses and dates on this page supersede the transition guidelines in SP 800-131A and NIST IR 8547." A test compares every row that the tool can express with what it says |
+| ODNI, ONCD, NSA, CISA and NIST, [joint statement on post-quantum cryptography](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4687735/usg-follow-up-joint-statement-on-post-quantum-cryptography/), 30 December 2026 | That DSA, the Diffie-Hellman groups 22, 23 and 24 and cryptography on pairings "should be mitigated immediately", and that curves over a prime field other than P-384 and P-521, such as Curve25519, are to be left on an accelerated timeline |
+| NIST IR 8547, Transition to Post-Quantum Cryptography Standards | The categories of the hash functions (table 8). Its dates are superseded |
 | Executive Order 14412, section 4(b); OMB M-26-15 (appendix A, section 4, and note 13) | The dates for high value assets and high impact systems of US federal agencies, what they ask of TLS 1.3, and that an algorithm that is not known is to be named as such |
 | NIST FIPS 203, FIPS 204, FIPS 205 | The names, parameter sets and security categories of ML-KEM, ML-DSA and SLH-DSA |
 | NIST SP 800-208; RFC 8554; RFC 8391 | LMS, HSS, XMSS and XMSS^MT parameter sets. No security strength figure is stated for them |

@@ -2233,7 +2233,31 @@ fn read_name(name: &str) -> Option<AlgorithmSpec> {
         .or_else(|| read_whole(name))
         .or_else(|| read_whole(behind_a_label(name)?))
         .or_else(|| read_whole(before_a_standard(name)?))
+        .or_else(|| read_whole(&with_the_names_of_sec_2(name)?))
         .or_else(|| super::generators::parse(name))
+}
+
+/// A name in which a curve over a binary field has the name of NIST
+/// (`ECDSA-K-233`, `ECDH_B-571`), with the name of SEC 2 in its place. The
+/// two are one curve: FIPS 186-5 and the registry of CycloneDX (`aliases`).
+/// `None` for a name without such a curve.
+fn with_the_names_of_sec_2(name: &str) -> Option<String> {
+    let upper = name.to_ascii_uppercase();
+    let (at, text, curve) = registry_curve_names()
+        .iter()
+        .filter(|curve| curve.name.starts_with(['K', 'B']) && curve.body == "nist")
+        .find_map(|curve| {
+            let at = upper.find(&curve.name)?;
+            let alias = curve
+                .aliases
+                .iter()
+                .find_map(|one| one.strip_prefix("secg/"))?;
+            Some((at, curve.name.as_str(), alias))
+        })?;
+    let (before, after) = (name.get(..at)?, name.get(at.checked_add(text.len())?..)?);
+    let apart = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    (apart(before.chars().next_back()) && apart(after.chars().next()))
+        .then(|| format!("{before}{curve}{after}"))
 }
 
 /// BLAKE2 by its kind, `BLAKE2b` or `BLAKE2s`, and by the bits of its digest
@@ -3663,6 +3687,24 @@ mod tests {
             all.push(name);
         }
         all
+    }
+
+    #[test]
+    fn a_binary_curve_by_its_name_at_nist_is_the_one_of_sec_2() {
+        for (name, curve) in [
+            ("ECDSA-K-233", "ECDSA-sect233k1"),
+            ("ECDH-B-571", "ECDH-sect571r1"),
+            ("ecdsa with k-409", "ECDSA-sect409k1"),
+            ("ECDSA_B-283_SHA-256", "ECDSA-sect283r1-SHA-256"),
+            ("ECDSA-B-163", "ECDSA-sect163r2"),
+        ] {
+            let read = parse(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(read.name(), curve, "{name}");
+        }
+        for name in ["ECDSA-K-234", "ECDSA-K-2333", "ECDSA-XK-233"] {
+            assert_eq!(parse(name), None, "{name}");
+        }
+        assert_eq!(parse("AES-128-K-233"), None);
     }
 
     /// The short way gives the answers of the long one, in which every run of
