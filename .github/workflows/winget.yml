@@ -37,9 +37,31 @@ jobs:
           $other = $out | Where-Object { $_.Trim() -and $_ -notmatch 'schema header URL does not match' -and $_ -notmatch 'Manifest validation succeeded' }
           if (($code -ne 0 -and $code -ne -1978335192) -or $other) { Write-Output "exit code $code"; exit 1 }
           exit 0
+      - name: The three files against the newest form
+        shell: bash
+        run: |
+          python -m pip install --quiet --disable-pip-version-check jsonschema==4.25.1 PyYAML==6.0.3
+          python - <<'PY'
+          import json, urllib.request, yaml, jsonschema
+          base = "manifests/q/QuantumSequrity/qnsqy-cbom/1.2.0/QuantumSequrity.qnsqy-cbom"
+          class Plain(yaml.SafeLoader): pass
+          Plain.yaml_implicit_resolvers = {k: [(t, r) for t, r in v if not t.endswith(":timestamp")] for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+          bad = 0
+          for end, kind in ((".yaml", "version"), (".installer.yaml", "installer"), (".locale.en-US.yaml", "defaultLocale")):
+              schema = json.load(urllib.request.urlopen(f"https://aka.ms/winget-manifest.{kind}.1.28.0.schema.json"))
+              check = jsonschema.validators.validator_for(schema)(schema)
+              doc = yaml.load(open(base + end, encoding="utf-8"), Plain)
+              errors = [e.message for e in check.iter_errors(doc)]
+              refused = bool(list(check.iter_errors({**doc, "PackageVersion": None})))
+              print(kind, "errors:", errors, "| a wrong file is refused:", refused)
+              bad += len(errors) + (not refused)
+          raise SystemExit(bool(bad))
+          PY
       - name: Install
         shell: pwsh
         run: |
+          # Microsoft's shop is a second source with terms of its own. It is not needed here.
+          winget source remove --name msstore --disable-interactivity
           winget settings --enable LocalManifestFiles
           winget install --manifest $env:FOLDER --disable-interactivity --verbose-logs
           if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
