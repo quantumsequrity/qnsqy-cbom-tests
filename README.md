@@ -44,6 +44,7 @@ It is one program. It works fully offline and needs no account, no server and no
 |---|---|
 | install it and run a first scan | [Install](#install) and [First scan](#first-scan) |
 | see all it can do, and every kind of file that it reads | [docs/FEATURES.md](docs/FEATURES.md) |
+| find P-256 and Ed25519, which NIST disallows after 2027 | [docs/P-256.md](docs/P-256.md) |
 | follow a recipe: a server, a container image, a pipeline, an audit | [docs/GUIDE.md](docs/GUIDE.md) |
 | connect an AI agent | [docs/AI-AGENTS.md](docs/AI-AGENTS.md) |
 | compare it with other CBOM tools | [docs/COMPARISON.md](docs/COMPARISON.md) |
@@ -57,7 +58,7 @@ It is one program. It works fully offline and needs no account, no server and no
 * **A CRQC**, a cryptographically relevant quantum computer, can solve these problems.
 * **Harvest Now, Decrypt Later (HNDL):** threat actors are already collecting encrypted data. Once a CRQC exists, the collected data can be read.
 * **Post-quantum cryptography (PQC)** is built on different mathematics, designed to resist a CRQC.
-* **The deadlines are set.** For US federal agencies they are in Executive Order 14412 and OMB M-26-15. NIST IR 8547 names the years after which NIST no longer allows the classical algorithms.
+* **The deadlines are set.** For US federal agencies they are in Executive Order 14412 and OMB M-26-15. NIST set its years on 30 December 2026: P-256, Ed25519 and the other curves below 384 bits are deprecated and disallowed after 2027. RSA and P-384 are deprecated after 2028, and NIST plans to disallow them after 2032.
 
 These are the algorithms that NIST has standardized:
 
@@ -191,7 +192,7 @@ qnsqy-cbom scan server
 
 <!-- shows: qnsqy-cbom .. Files examined | Broken or weak .. Do: | Exposed to harvest .. Do: -->
 ```text
-qnsqy-cbom 1.2.0
+qnsqy-cbom 1.2.1
 Scanned: server
 Files examined: 4; with cryptographic assets: 4
 [...]
@@ -204,7 +205,7 @@ Broken or weak today (5)
 Exposed to harvest now, decrypt later (5)
   [high] CN=shop.example
       at etc/ssl/shop.pem:1
-      Confidentiality rests on RSA-2048, which a large quantum computer breaks. A copy taken today can be decrypted once such a computer exists. It breaks RSA-PKCS1-1.5-SHA-256-2048 as well. NIST IR 8547: deprecated after 2030, disallowed after 2035. For high value assets and high impact systems of US federal agencies, Executive Order 14412 sets 31 December 2030 (key establishment).
+      Confidentiality rests on RSA-2048, which a large quantum computer breaks. A copy taken today can be decrypted once such a computer exists. It breaks RSA-PKCS1-1.5-SHA-256-2048 as well. NIST: deprecated after 2028, disallowed after 2032 (planned). For high value assets and high impact systems of US federal agencies, Executive Order 14412 sets 31 December 2030 (key establishment).
       Do: Move key establishment to ML-KEM (FIPS 203), alone or in a hybrid with a classical algorithm, and re-encrypt stored data that must stay secret. A copy already taken stays exposed.
 [...]
 ```
@@ -346,6 +347,7 @@ qnsqy-cbom shows where to migrate. To protect your data itself with post-quantum
 |---|---|
 | [docs/FEATURES.md](docs/FEATURES.md) | Every feature, and every kind of file that is read |
 | [docs/GUIDE.md](docs/GUIDE.md) | Recipes: the command, and what comes out |
+| [docs/P-256.md](docs/P-256.md) | Find P-256 and Ed25519: one command, the same by hand, and what can stand there instead |
 | [docs/AI-AGENTS.md](docs/AI-AGENTS.md) | How AI agents use the tool |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Files on which other CBOM tools and this one gave different answers, and the lists of these tools |
 | [docs/RANKING.md](docs/RANKING.md) | 26 open-source CBOM scanners with their points in ten aspects, and how the points are made |

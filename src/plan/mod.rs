@@ -17,6 +17,7 @@ pub mod support;
 mod touched;
 
 use crate::assess::classify::{quantum_of, Quantum};
+use crate::assess::transitions::{deprecated_today, YEAR_OF_THE_GENERAL_END};
 use crate::assess::HASH_FUNCTION_ENDS;
 use crate::link::ISSUER_NAME_SHA256;
 use crate::model::{
@@ -44,9 +45,9 @@ const MOST_ALGORITHMS: usize = 200;
 /// belongs to the plan alone: such a library is not wrong by itself.
 pub const LIBRARY_TOO_OLD: &str = "plan/library-without-post-quantum";
 
-/// The year after which NIST IR 8547 no longer allows the classical
-/// public-key algorithms. A date of policy.
-pub const YEAR_OF_IR_8547: u16 = 2035;
+/// The year after which NIST plans to disallow the classical public-key
+/// algorithms in general. A date of policy.
+pub const YEAR_OF_NIST: u16 = YEAR_OF_THE_GENERAL_END;
 
 /// When a step comes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1111,7 +1112,7 @@ pub fn build(
     let software = Software::of(inv, libraries(inv));
     let using = touched::Use::of(inv);
     let mut links = Links::new(inv);
-    let mut steps: Vec<(Step, bool)> = Vec::with_capacity(groups.len());
+    let mut steps: Vec<(Step, [bool; 3])> = Vec::with_capacity(groups.len());
     for (group, members) in &groups {
         let old_library = old_libraries.get(group.as_str());
         let stage = members
@@ -1241,11 +1242,20 @@ pub fn build(
                 secrecy,
                 after: Vec::new(),
             },
-            // What is weak today is not kept waiting for that.
-            first_of_all && stage != Stage::Today,
+            [
+                // The others need its new algorithms.
+                old_library.is_some() && stage != Stage::Today,
+                // What gives the step its place is deprecated today.
+                findings.iter().any(|(finding, at)| {
+                    *at == stage && finding.deadline.as_ref().is_some_and(deprecated_today)
+                }),
+                // What is weak today is not kept waiting for that.
+                first_of_all && stage != Stage::Today,
+            ],
         ));
     }
-    // Within a stage: what others rest on first, then the worst, then what
+    // Within a stage: a library that the others need first, then what NIST
+    // deprecates today, then what others rest on, then the worst, then what
     // reaches farthest.
     steps.sort_by(|(a, a_first), (b, b_first)| {
         a.stage
