@@ -28,6 +28,7 @@ SHORT = (  # the version as the program prints it: the words for the table
     (r"^nginx version: nginx/(\S+).*(OpenSSL [\w.]+).*", r"nginx \1 with \2"),
     (r"^Server version: Apache/([\d.]+).*libssl\S* ([\d.]+).*", r"Apache httpd \1 with OpenSSL \2"),
     (r"^HAProxy version ([\d.]+).*(OpenSSL [\w.]+).*", r"HAProxy \1 with \2"),
+    (r"^Microsoft Windows \[Version ([\d.]+)\]", r"\1"),
 )
 
 
@@ -64,16 +65,17 @@ def table(head, rows):
 
 
 def grouped(rows, order, old):
-    """Clients that send the same key shares and get the same answers share a line."""
+    """Clients that send the same key shares and get the same answers share a line. A client without TLS 1.3 stands with those of TLS 1.2."""
     lines = {}
     for who in dict.fromkeys(c.name for c in cases.CLIENTS):
-        three = [rows.get("client/%s/%s/%s" % (who + old, order, a)) for a in cases.LISTS]
-        if None in three:
-            continue
-        if old == "" and three[0]["tls"] != "1.3" or old and three[0]["tls"] != "1.2":
-            continue
-        cells = (" + ".join(three[0]["shares"]) or "none",) + tuple(answer(r, None if r is three[0] else three[0]) for r in three)
-        lines.setdefault(cells, []).append(label(three[0]))
+        for name in (who, who + "-tls1.2"):
+            three = [rows.get("client/%s/%s/%s" % (name, order, a)) for a in cases.LISTS]
+            if None in three or (three[0]["tls"] == "1.2") != old:
+                continue
+            cells = tuple(answer(r, None if r is three[0] else three[0]) for r in three)
+            if not old:
+                cells = (" + ".join(three[0]["shares"]) or "none",) + cells
+            lines.setdefault(cells, []).append(label(three[0]))
     return [["; ".join(names)] + list(cells) for cells, names in lines.items()]
 
 
@@ -106,21 +108,14 @@ def main(folder, expected):
     say("## 1. Clients that talk to a server with list A, B or C\n")
     say("`openssl s_server` with its defaults. Between the groups of one tuple the order of the client counts.\n")
     head = ["Clients", "Key shares they send", "A", "B", "C"]
-    say(table(head, grouped(rows, "client", "")))
+    say(table(head, grouped(rows, "client", False)))
     say("The same with `-serverpref`: the order of the server counts.\n")
-    say(table(head, grouped(rows, "server", "")))
+    say(table(head, grouped(rows, "server", False)))
     say("## 2. TLS 1.2: clients without TLS 1.3, or with an option that switches it off\n")
-    one = [[r[0]] + r[2:] for r in grouped(rows, "client", "-tls1.2")]
-    two = [[r[0]] + r[2:] for r in grouped(rows, "server", "-tls1.2")]
-    for who in dict.fromkeys(c.name for c in cases.CLIENTS):  # those that have nothing newer
-        for order, some in (("client", one), ("server", two)):
-            three = [rows.get("client/%s/%s/%s" % (who, order, a)) for a in cases.LISTS]
-            if None not in three and three[0]["tls"] == "1.2":
-                some.append([label(three[0])] + [answer(r, None if r is three[0] else three[0]) for r in three])
     say("The order of the client counts (default):\n")
-    say(table([head[0]] + head[2:], one))
+    say(table([head[0]] + head[2:], grouped(rows, "client", True)))
     say("The order of the server counts (`-serverpref`):\n")
-    say(table([head[0]] + head[2:], two))
+    say(table([head[0]] + head[2:], grouped(rows, "server", True)))
     say("## 3. A client with list A, B or C that talks to a server\n")
     sizes = {a: sorted({(r["first"], " + ".join(r["shares"])) for r in rows.values() if r["case"].startswith("server/") and r["list"] == a and r["shares"]}) for a in cases.LISTS}
     for a in cases.LISTS:

@@ -20,9 +20,12 @@ macos) target="darwin64-arm64-cc -mmacosx-version-min=15.0" ;;
 esac
 cores=$(getconf _NPROCESSORS_ONLN)
 
-build() {
+build() { # name, the part of the list that only this one has
+    sleep 2 # an old make compares whole seconds
+    touch ssl/t1_lib.c
     make -j"$cores" build_programs >make.log 2>&1 || { tail -50 make.log; exit 1; }
     cp "apps/openssl$exe" "$out/openssl-$1$exe"
+    LC_ALL=C grep -aqF "?curveSM2MLKEM768 / $2 / " "$out/openssl-$1$exe" || { echo "openssl-$1 does not have its list"; exit 1; }
     echo "built $1: $(git log -1 --format='%H %cs %s')"
 }
 
@@ -34,14 +37,14 @@ git fetch -q --depth 2 https://github.com/openssl/openssl "$BASE" "$HEAD"
 git checkout -q "$BASE"
 # shellcheck disable=SC2086
 ./Configure $target no-shared no-tests no-docs enable-ssl-trace "$@" >configure.log
-build A
+build A '?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1'
 echo "what the pull request changes outside of tests and documents:"
 git diff --stat "$BASE" "$HEAD" -- . ':!test' ':!doc' ':!*.md'
 git checkout -q "$HEAD"
-build B
+build B '?*secp384r1:?X448:?secp521r1 / ?*X25519:?secp256r1'
 git apply "$here/list-c.patch"
 git diff
-build C
+build C '?*secp384r1:?X25519:?secp256r1:?X448:?secp521r1'
 cd "$out"
 rm -rf "$source"
 ls -l

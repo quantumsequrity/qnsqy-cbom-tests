@@ -9,6 +9,7 @@ if ($Kind -eq 'HttpSys') {
     $store.Open('ReadWrite')
     $store.Add($cert)
     $store.Close()
+    netsh http delete sslcert "ipport=0.0.0.0:$Port" | Out-Null
     netsh http add sslcert "ipport=0.0.0.0:$Port" "certhash=$($cert.Thumbprint)" 'appid={7d6d1a0e-9d0f-4a55-8a53-1f0c5a3e4804}'
     $listener = [System.Net.HttpListener]::new()
     $listener.Prefixes.Add("https://+:$Port/")

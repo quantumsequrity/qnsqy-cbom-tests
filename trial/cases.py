@@ -114,13 +114,16 @@ client("rustls", "libraries", None, "rustls, its example client", "cat $TOOLS/tl
 
 # Browsers without a screen, each time with a new profile
 client("chrome", "browsers", None, "Chrome on Linux", "google-chrome --version", "sh $PROGRAMS/chrome.sh {port}")
-client("firefox", "browsers", None, "Firefox on Linux", "firefox --version", "sh $PROGRAMS/firefox.sh {port}")
+client("firefox", "browsers", None, "Firefox on Linux", "firefox --version 2>/dev/null | grep Firefox", "sh $PROGRAMS/firefox.sh {port}")
 
-# The TLS of the operating systems
-for v in ("2022", "2025"):
-    client("windows-%s-curl" % v, "windows-" + v, None, "curl.exe of Windows Server " + v, "C:\\Windows\\System32\\curl.exe --version",
+# The TLS of the operating systems. Windows twice: with the order of curves that GitHub's image has, and with the default that Microsoft
+# documents; programs/windows-default.ps1 shows the first and sets the second between the two jobs.
+WINDOWS = [(v + s, "Windows Server %s, %s" % (v, words)) for v in ("2022", "2025") for s, words in (
+    ("", "order of GitHub's image"), ("-default", "default order"))]
+for v, words in WINDOWS:
+    client("windows-%s-curl" % v, "windows-" + v, None, "curl.exe of " + words, "C:\\Windows\\System32\\curl.exe --version",
            "C:\\Windows\\System32\\curl.exe -k -s -S -o NUL {old} https://localhost:{port}/", "--tls-max 1.2")
-    client("windows-%s-net" % v, "windows-" + v, None, ".NET on Windows Server " + v,
+    client("windows-%s-net" % v, "windows-" + v, None, ".NET on " + words,
            'pwsh -NoProfile -Command "[System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription"',
            'pwsh -NoProfile -Command "(Invoke-WebRequest -SkipCertificateCheck -Uri https://localhost:{port}/).StatusCode"')
 for v in ("15", "26", "27"):
@@ -158,11 +161,11 @@ for v in ("18", "24"):
 for v, box in (("3.7", "debian-12"), ("3.8.9", "debian-13")):
     server("gnutls-" + v, "servers", box, "GnuTLS", "gnutls-serv --version | head -1",
            "exec gnutls-serv --http --quiet --port {port} --x509certfile /certs/cert.pem --x509keyfile /certs/key.pem")
-for v in ("2022", "2025"):
-    server("windows-%s-net" % v, "windows-" + v, None, ".NET SslStream on Windows Server " + v,
+for v, words in WINDOWS:
+    server("windows-%s-net" % v, "windows-" + v, None, ".NET SslStream on " + words,
            'pwsh -NoProfile -Command "[System.Runtime.InteropServices.RuntimeInformation]::FrameworkDescription"',
            'pwsh -NoProfile -File "%PROGRAMS%\\server.ps1" SslStream {port} "%CERTS%\\cert.p12"')
-    server("windows-%s-http-sys" % v, "windows-" + v, None, "http.sys, the web server of the kernel, on Windows Server " + v, "ver",
+    server("windows-%s-http-sys" % v, "windows-" + v, None, "http.sys on " + words, "ver",
            'pwsh -NoProfile -File "%PROGRAMS%\\server.ps1" HttpSys {port} "%CERTS%\\cert.p12"')
 
 

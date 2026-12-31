@@ -11,7 +11,7 @@ defaults:
   run:
     shell: bash
 env:
-  PLANNED: 564
+  PLANNED: 624
 jobs:
   build-linux:
     runs-on: ubuntu-24.04
@@ -91,8 +91,15 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: openssl-windows, path: bin }
-      - name: Cases
+      - name: Cases with the order of curves that this image has
         run: BIN=bin OUT=results python -X utf8 trial/measure.py ${{ matrix.runner }}
+      - name: The order of this image, and the default order
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: trial/programs/windows-default.ps1
+      - name: Cases with the default order
+        if: ${{ !cancelled() }}
+        run: BIN=bin OUT=results python -X utf8 trial/measure.py ${{ matrix.runner }}-default
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: { name: "results-${{ matrix.runner }}", path: results }
