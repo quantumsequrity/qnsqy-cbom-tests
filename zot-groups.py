@@ -2,9 +2,9 @@
 """zot behind TLS: which key exchange group does each client get?
 
 usage: zot-groups.py FOLDER, with these programs in the folder:
-  zot-list     pull request 4912 as it is, with its list of groups      zot-base  the commit before it
-  zot-smaller  the same with the smaller change from the review         zot       a released zot, here as a client (sync)
-  crane, oras, containerd, ctr  released clients                        hello     an image as a folder, to push and pull
+  zot-4912  pull request 4912, with its list of groups      zot-main  main, the commit under pull request 4930
+  zot-4930  pull request 4930, without a list               zot       a released zot, here as a client (sync)
+  crane, oras, containerd, ctr  released clients            hello     an image as a folder, to push and pull
 The images DOCKER and SKOPEO come from the environment. curl, openssl, podman and a second docker are those of the machine.
 
 Between client and zot stands a relay. It reads what is in clear text at the start of a TLS connection: the groups that the client
@@ -21,7 +21,7 @@ CERTS = "/etc/docker/certs.d"                 # here the container programs look
 
 HYBRID, P256HYBRID, P384 = "X25519MLKEM768", "SecP256r1MLKEM768", "P-384"
 RETRY = ", extra round trip"
-# What must come out:    no FIPS mode   FIPS mode, the list     FIPS mode, the smaller change
+# What must come out:    no FIPS mode   FIPS mode, 4912         FIPS mode, 4930
 EXPECTED = {
     "crane":            (HYBRID,        P384 + RETRY,           HYBRID),
     "curl":             (HYBRID,        P384 + RETRY,           HYBRID),
@@ -37,7 +37,7 @@ EXPECTED = {
     "only " + HYBRID:   (HYBRID,        "refused",              HYBRID),
     "only X25519":      ("X25519",      "refused",              "refused"),
 }
-SERVERS = [(version, mode) for mode in ("", "on", "only") for version in ("list", "smaller")]
+SERVERS = [(version, mode) for mode in ("", "on", "only") for version in ("4912", "4930")]
 PLANNED = 2 + len(SERVERS) * (len(EXPECTED) + 2)
 
 
@@ -184,21 +184,21 @@ for name, command in {"crane": [BIN + "/crane", "version"], "curl": ["curl", "--
     print(f"{name}: {(done.stdout or done.stderr or 'nothing').splitlines()[0]}")
 
 port = 20000
-zot = serve("zot-base", port); base = Relay(port + 1, port)
-print("\n== before the pull request, no FIPS mode")
+zot = serve("zot-main", port); base = Relay(port + 1, port)
+print("\n== main, no FIPS mode")
 check("control, only " + HYBRID, "refused", run(base, "control", clients(port + 1, 0)["only " + HYBRID])[0])
 check("control, only X25519", "X25519", run(base, "control", clients(port + 1, 0)["only X25519"])[0])
 zot.kill()
 
 for version, mode in SERVERS:
     port += 10; host = f"zot.test:{port + 1}"
-    print(f"\n== {'fips140=' + mode if mode else 'no FIPS mode'}, {'the list of the pull request' if version == 'list' else 'the smaller change'}")
+    print(f"\n== {'fips140=' + mode if mode else 'no FIPS mode'}, pull request {version}")
     quiet("sudo", "mkdir", "-p", f"{CERTS}/{host}"); quiet("sudo", "cp", CA, f"{CERTS}/{host}/ca.crt")
     zot = serve("zot-" + version, port, mode); relay = Relay(port + 1, port)
     mirror = serve("zot", port + 2, extensions={"sync": {"enable": True, "registries": [{"urls": ["https://" + host], "onDemand": True, "tlsVerify": True, "certDir": f"{CERTS}/{host}", "content": [{"prefix": "**"}]}]}})
     check("zot's own words", "fips140 is currently enabled" if mode else "nothing about fips140",
           "fips140 is currently enabled" if "fips140 is currently enabled" in open(f"{WORK}/{port}/log").read() else "nothing about fips140")
-    column = 0 if not mode else 1 if version == "list" else 2
+    column = 0 if not mode else 1 if version == "4912" else 2
     for name, command in clients(port + 1, port + 2).items():
         got, said = run(relay, name, command)
         check(name, EXPECTED[name][column], got); table.setdefault(name, []).append(got)

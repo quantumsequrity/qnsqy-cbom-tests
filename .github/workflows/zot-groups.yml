@@ -6,39 +6,28 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  MAIN: 747ed2d4beefdde0b0a65ad64869a435f37b3e7e     # the commit of main under pull request 4930
+  PR4912: aa801a79ba9e1eaa6dede198cd92c91e921baf3b   # both pull requests as they were on 31 December 2026
+  PR4930: 33823d0cea8db887877b983c7d18f23391498177
+  GO: docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+defaults:
+  run:
+    shell: bash
 jobs:
-  trial:
+  clients:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      BEFORE: cc2cfe22460f7941baf69e9841fc63edf4c73442   # the commit of main under the pull request
-      HEAD: aa801a79ba9e1eaa6dede198cd92c91e921baf3b     # pull request 4912 on 31 December 2026
-      GO: docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
       DOCKER: docker.io/library/docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
       SKOPEO: quay.io/skopeo/stable:v1.25.1-immutable@sha256:497c4983a5dd1bfb85d953edabb534f6d34ddee7db19871d45a3f8eff0173281
       HELLO: docker.io/library/hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: zot, built three times as "make binary-minimal" does it
-        run: |
-          set -eux
-          df -h / | tail -1
-          mkdir "$RUNNER_TEMP/bin"
-          git init -q "$RUNNER_TEMP/zot"; cd "$RUNNER_TEMP/zot"
-          git fetch -q --depth 1 https://github.com/project-zot/zot "$BEFORE" "$HEAD"
-          build() {
-            docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/bin:/out" -v go-build:/root/.cache/go-build -v go-mod:/go/pkg/mod -w /src \
-              -e CGO_ENABLED=0 -e GOEXPERIMENT=jsonv2 "$GO" go build -buildvcs=false -trimpath -ldflags "-s -w" -o "/out/$1" ./cmd/zot
-          }
-          git checkout -q "$BEFORE"; build zot-base
-          git checkout -q "$HEAD"; build zot-list
-          git apply --recount "$GITHUB_WORKSPACE/smaller.patch"; git --no-pager diff --stat; build zot-smaller
-          df -h / | tail -1
+      - name: zot, built three times
+        run: bash "$GITHUB_WORKSPACE/build.sh" "$RUNNER_TEMP" "main:$MAIN" "4912:$PR4912" "4930:$PR4930"
       - name: The clients, by version and digest
         run: |
           set -eux
@@ -54,7 +43,7 @@ jobs:
       - name: With which Go, and with which old settings, the programs were built
         run: |
           docker run --rm -v "$RUNNER_TEMP/bin:/bin-here:ro" -v /usr/bin:/machine:ro "$GO" sh -c '
-            for f in /bin-here/zot-base /bin-here/zot-list /bin-here/zot-smaller /bin-here/zot /bin-here/crane /bin-here/oras /bin-here/containerd /machine/dockerd /machine/podman; do
+            for f in /bin-here/zot-main /bin-here/zot-4912 /bin-here/zot-4930 /bin-here/zot /bin-here/crane /bin-here/oras /bin-here/containerd /machine/dockerd /machine/podman; do
               go version -m "$f" | grep -oE "^/.*: go1.*|tls(mlkem|secpmlkem|demote256ecc)=[01]" | xargs; done'
       - name: Trial
         run: |
@@ -66,3 +55,35 @@ jobs:
         run: |
           s=$(tail -1 "$RUNNER_TEMP/out.txt"); echo "$s"
           [ "$s" = "planned 86, measured 86, as expected 86" ]
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, hybrids: "no" }          # OpenSSL 3.0
+          - { os: ubuntu-26.04, hybrids: "yes" }         # OpenSSL 3.5
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      BATS: eb7f42f8d608ac693d7a4b67474f6714ea68cfc5     # bats-core 1.14.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zot, built twice
+        run: bash "$GITHUB_WORKSPACE/build.sh" "$RUNNER_TEMP" "main:$MAIN" "4930:$PR4930"
+      - name: Go and bats
+        run: |
+          set -eux
+          docker create --name go "$GO"; docker cp -q go:/usr/local/go "$RUNNER_TEMP/go"; docker rm go
+          git init -q "$RUNNER_TEMP/bats"; cd "$RUNNER_TEMP/bats"
+          git fetch -q --depth 1 https://github.com/bats-core/bats-core "$BATS"; git checkout -q "$BATS"
+      - name: The suite of pull request 4930
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/suite.sh" "$RUNNER_TEMP" "${{ matrix.hybrids }}" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured lines
+        if: always()
+        run: |
+          s=$(tail -1 "$RUNNER_TEMP/out.txt"); echo "$s"
+          [ "$s" = "planned 42, measured 42, as expected 42" ]
