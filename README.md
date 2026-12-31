@@ -10,14 +10,14 @@
 | AWS-LC 4.0.0 (HAProxy) | 11 | 11 | 11 | 11 |
 | BoringSSL (Envoy) | 9 | 9 | 8 | 9 |
 | Go 1.26 and 1.27 (net/http, Caddy) | 17 | 17 | 17 | 17 |
-| Java 17, 21, 25 | 20 | 20 | 15 | 20 |
+| Java 17, 21, 25 | 20 | 20 | 15 | 16 |
 | GnuTLS 3.7 and 3.8 | 16 | 16 | 16 | 16 |
 | NSS 3.120 | 10 | 10 | 9 | 10 |
 | Schannel, Windows Server 2022 and 2025 (SslStream, HTTP.sys) | 20 | 20 | 20 | 20 |
-| rustls 0.23 | 11 | 11 | 8 | 11 |
-| Mbed TLS 3.6 and 4.3 | 14 | 14 | 7 | 14 |
+| rustls 0.23 | 11 | 11 | 8 | 8 |
+| Mbed TLS 3.6 and 4.3 | 14 | 14 | 7 | 12 |
 | wolfSSL 5.9 | 10 | 10 | 2 | 9 |
-| all | 171 | 171 | 144 | 170 |
+| all | 171 | 171 | 144 | 161 |
 
 The result name (`no-post-quantum` or `post-quantum-available`) was right wherever `tls-deprecated-elliptic-curve` reported something. Its 27 different answers have four causes (one answer has two of them):
 
@@ -26,7 +26,7 @@ The result name (`no-post-quantum` or `post-quantum-available`) was right wherev
 3. **P-224 is reported, but no client can use it: 8, all wolfSSL.** The same line. wolfSSL names P-224 in its HelloRetryRequest and then refuses it. `wolfssl-p224.sh` shows this with GnuTLS's client.
 4. **X25519 and P-256 are missed on a server with TLS 1.2 only and a P-384 certificate: 5** (OpenSSL 1.1.1, Java 17, BoringSSL, NSS, Mbed TLS 3.6). The same line does not offer P-384, and these servers use an ECDSA certificate in TLS 1.2 only when the client offers its curve.
 
-`changed.patch` is one way to solve them, tried on the same servers: one hello for each TLS version, in TLS 1.2 a second try with P-256, P-384 and P-521 in the list, and for the certificate the length of the encrypted records that follow the ServerHello. One longer than 200 bytes is a certificate, one of 19 bytes is an alert. Both count, because Java sends a P-384 certificate to a client that asks for P-256, and the alert only after it. What stays is the server that asks for a cookie first. The patch also takes `00a1` out of `DSS_SUITES` in the other template ([line 37](https://github.com/projectdiscovery/nuclei-templates/blob/55ff54d42a801d0b96ef99f0cf4c112e6974ad4b/javascript/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml#L37)): that number is `TLS_DH_RSA_WITH_AES_256_GCM_SHA384` in [IANA's list](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-4), not a DSS suite.
+`changed.patch` is one way to solve 2, 3 and 4, tried on the same servers: one hello for each TLS version, and in TLS 1.2 a second try with P-256, P-384 and P-521 in the list. It does not touch 1. `java-records.sh` shows what Java sends there: the ServerHello, and what comes after it. The patch also takes `00a1` out of `DSS_SUITES` in the other template ([line 37](https://github.com/projectdiscovery/nuclei-templates/blob/55ff54d42a801d0b96ef99f0cf4c112e6974ad4b/javascript/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml#L37)): that number is `TLS_DH_RSA_WITH_AES_256_GCM_SHA384` in [IANA's list](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-4), not a DSS suite.
 
 ## How it works
 
