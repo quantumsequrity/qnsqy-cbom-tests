@@ -112,6 +112,14 @@ def cookie(port, sni):
     return False
 
 
+def hello_first(port, sni):
+    """Does a TLS 1.3 server send its ServerHello to a client that takes nothing but Ed448 certificates, and stop only after it?"""
+    out = ask_once(port, sni, "1.3", "-msg", "-sigalgs", "ed448")
+    hellos = re.findall(r"<<< [^\n]*, ServerHello\n((?:    [0-9a-f ]+\n)+)", out)
+    real = [h for h in hellos if bytes.fromhex(re.sub(r"\s", "", h))[6:38].hex() != "cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c"]
+    return bool(real) and "(NONE)" in out
+
+
 def truth(port, sni):
     """What the server really does: {"TLS 1.2": {...}, "TLS 1.3": {...}}, in the words of the templates."""
     alive = [v for v in ("1.2", "1.3") if s_client(port, sni, v, "-cipher", "ALL:!aNULL:@SECLEVEL=0")]
@@ -146,7 +154,7 @@ def truth(port, sni):
         elif not safe:
             dh["1.2"].add("DH-group:%d-bit(not-a-safe-prime)" % p.bit_length())
     mlkem = [g for g in MLKEM if s_client(port, sni, "1.3", "-groups", g)]
-    return {"versions": alive, CURVE: curve, DH: dh, "dhe": seen, "mlkem": mlkem}
+    return {"versions": alive, CURVE: curve, DH: dh, "dhe": seen, "mlkem": mlkem, "hello_first": "1.3" in alive and hello_first(port, sni)}
 
 
 def templates(host, port, folder):

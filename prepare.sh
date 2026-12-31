@@ -22,13 +22,16 @@ cert dsa -newkey dsa:certs/dsaparam.pem
 
 openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out certs/ffdhe2048.pem
 openssl dhparam -out certs/dh1024.pem 1024 2> /dev/null
-openssl dhparam -dsaparam -out certs/fips186.pem 2048 2> /dev/null      # p from DSA parameters: (p-1)/2 is not a prime
-# RFC 5114, section 2.3 (IKE group 24), p and g as OpenSSL knows them, written as plain "DH PARAMETERS"
-openssl genpkey -genparam -algorithm DHX -pkeyopt dh_rfc5114:3 -out certs/x942.pem
-openssl asn1parse -in certs/x942.pem | awk -F: '/INTEGER/ {print $NF}' > certs/x942.txt
-printf 'asn1=SEQUENCE:dh\n[dh]\np=INTEGER:0x%s\ng=INTEGER:0x%s\n' "$(sed -n 1p certs/x942.txt)" "$(sed -n 2p certs/x942.txt)" > certs/group24.cnf
-openssl asn1parse -genconf certs/group24.cnf -noout -out certs/group24.der
-openssl dhparam -inform DER -in certs/group24.der -out certs/group24.pem
+# RFC 5114, section 2.3 (IKE group 24), as OpenSSL knows it, and parameters of the FIPS 186 type (p comes from DSA parameters, so (p-1)/2 is not a prime).
+# p and g of both are written as plain "DH PARAMETERS", because GnuTLS does not read the X9.42 form.
+openssl genpkey -genparam -algorithm DHX -pkeyopt dh_rfc5114:3 -out certs/x942-group24.pem
+openssl dhparam -dsaparam -out certs/x942-fips186.pem 2048 2> /dev/null
+for n in group24 fips186; do
+  openssl asn1parse -in certs/x942-$n.pem | awk -F: '/INTEGER/ {print $NF}' > certs/$n.txt
+  printf 'asn1=SEQUENCE:dh\n[dh]\np=INTEGER:0x%s\ng=INTEGER:0x%s\n' "$(sed -n 1p certs/$n.txt)" "$(sed -n 2p certs/$n.txt)" > certs/$n.cnf
+  openssl asn1parse -genconf certs/$n.cnf -noout -out certs/$n.der
+  openssl dhparam -inform DER -in certs/$n.der -out certs/$n.pem
+done
 chmod 644 certs/*        # they live as long as this run, and the servers in containers run under other accounts
 
 openssl ecparam -name prime256v1 -genkey -noout -out sign/ec.key

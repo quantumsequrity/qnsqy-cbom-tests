@@ -439,9 +439,9 @@ def main(group):
             verdict = "DIFFERS" if now else "same"
             if EXPECTED.get(key, [[], []]) != [now, then]:
                 bad += 1
-            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], mlkem=t["mlkem"], says=sorted(said[template]), differs=now, changed_says=sorted(changed.get(template, {"no answer"})), changed_differs=then))
+            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], mlkem=t["mlkem"], hello_first=t["hello_first"], says=sorted(said[template]), differs=now, changed_says=sorted(changed.get(template, {"no answer"})), changed_differs=then))
             print("%-8s %s | %s | %s | there: 1.2 [%s] 1.3 [%s]%s | says: %s%s" % (verdict, server, special, "curves" if template == ask.CURVE else "dh-dsa", words(there["1.2"]), words(there["1.3"]),
-                  " " + str(t["dhe"]) if template == ask.DH and t["dhe"] else " ML-KEM [%s]" % " ".join(t["mlkem"]) if template == ask.CURVE else "", words(said[template]), " | " + "; ".join(now) if now else ""), flush=True)
+                  " " + str(t["dhe"]) if template == ask.DH and t["dhe"] else " ML-KEM [%s]%s" % (" ".join(t["mlkem"]), ", ServerHello comes before the choice of a certificate" if t["hello_first"] else "") if template == ask.CURVE else "", words(said[template]), " | " + "; ".join(now) if now else ""), flush=True)
             if now or then:
                 print("         with changed.patch: %s" % ("; ".join(then) or "same"), flush=True)
     with open("results/%s.json" % (os.environ.get("RESULT") or group), "w") as f:

@@ -21,9 +21,9 @@ print("%-46s %-14s %-24s %-14s" % ("all", right(d, "differs"), right(c, "differs
 
 def cause(x, text):
     if "certificate:" in text:
-        return "certificate only visible in TLS 1.3"
+        return "certificate in TLS 1.3 not reported"
     if x["special"] == "TLS 1.2 only, P-384 certificate":
-        return "TLS 1.2 only with a P-384 certificate"
+        return "X25519 and P-256 not reported, TLS 1.2 only with a P-384 certificate"
     return "curve of TLS 1.2 asked in TLS 1.3: " + ("not reported" if text.startswith("not") else "reported, but no client can use it")
 
 
@@ -36,6 +36,12 @@ for k, where in sorted(causes.items()):
     print("  %s: %d" % (k, len(where)))
     for w in where:
         print("     " + w)
+small = [x for x in r if x["template"] == CURVE and x["versions"] == ["1.3"] and any(t.startswith("certificate:") for t in x["there"]["1.3"])]
+missed = {x["server"] + " | " + x["special"] for x in small if any("certificate:" in t for t in x["differs"])}
+first = {x["server"] + " | " + x["special"] for x in small if x["hello_first"]}
+print("\nTLS 1.3 only, with a P-256 or Ed25519 certificate: %d cases, certificate not reported in %d" % (len(small), len(missed)))
+print("  server sends its ServerHello before it chooses a certificate (asked with openssl s_client -sigalgs ed448): %d, %d of them among the not reported" % (len(first), len(first & missed)))
+print("  not reported for another reason: %s" % (", ".join(sorted(missed - first)) or "none"))
 # the control: what the template says about one server, held against what is there on another one, has to be different
 def one(server, special):
     return next(x for x in r if server in x["server"] and special in x["special"] and x["template"] == CURVE)
