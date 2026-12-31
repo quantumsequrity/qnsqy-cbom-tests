@@ -1,0 +1,67 @@
+# No secrets, nothing is uploaded.
+name: zot-groups
+on:
+  push:
+    branches: [zot-groups]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      BEFORE: cc2cfe22460f7941baf69e9841fc63edf4c73442   # the commit of main under the pull request
+      HEAD: aa801a79ba9e1eaa6dede198cd92c91e921baf3b     # pull request 4912 on 31 December 2026
+      GO: docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+      DOCKER: docker.io/library/docker:29.10.2-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c
+      SKOPEO: quay.io/skopeo/stable:v1.25.1-immutable@sha256:497c4983a5dd1bfb85d953edabb534f6d34ddee7db19871d45a3f8eff0173281
+      HELLO: docker.io/library/hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zot, built three times as "make binary-minimal" does it
+        run: |
+          set -eux
+          df -h / | tail -1
+          mkdir "$RUNNER_TEMP/bin"
+          git init -q "$RUNNER_TEMP/zot"; cd "$RUNNER_TEMP/zot"
+          git fetch -q --depth 1 https://github.com/project-zot/zot "$BEFORE" "$HEAD"
+          build() {
+            docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/bin:/out" -v go-build:/root/.cache/go-build -v go-mod:/go/pkg/mod -w /src \
+              -e CGO_ENABLED=0 -e GOEXPERIMENT=jsonv2 "$GO" go build -buildvcs=false -trimpath -ldflags "-s -w" -o "/out/$1" ./cmd/zot
+          }
+          git checkout -q "$BEFORE"; build zot-base
+          git checkout -q "$HEAD"; build zot-list
+          git apply --recount "$GITHUB_WORKSPACE/smaller.patch"; git --no-pager diff --stat; build zot-smaller
+          df -h / | tail -1
+      - name: The clients, by version and digest
+        run: |
+          set -eux
+          cd "$RUNNER_TEMP"
+          get() { curl -fsSL --retry 3 -o "$3" "$1"; echo "$2  $3" | sha256sum -c; }
+          get https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0 crane.tar.gz
+          get https://github.com/oras-project/oras/releases/download/v1.5.0/oras_1.5.0_linux_amd64.tar.gz a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6 oras.tar.gz
+          get https://github.com/project-zot/zot/releases/download/v2.1.24/zot-linux-amd64 7492e83683ed74ec5ca1b62217a96d0f1ed281b78d13249fabffed4d4dabb1fa bin/zot
+          tar xzf crane.tar.gz -C bin crane; tar xzf oras.tar.gz -C bin oras; chmod 755 bin/zot
+          bin/crane pull --platform linux/amd64 --format=oci "$HELLO" bin/hello
+          docker pull -q "$DOCKER"; docker pull -q "$SKOPEO"
+      - name: With which Go, and with which old settings, the programs were built
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/bin:/bin-here:ro" -v /usr/bin:/machine:ro "$GO" sh -c '
+            for f in /bin-here/zot-base /bin-here/zot-list /bin-here/zot-smaller /bin-here/zot /bin-here/crane /bin-here/oras /machine/dockerd /machine/podman; do
+              go version -m "$f" | grep -E ": go1|DefaultGODEBUG" || echo "$f: nothing to read"; done'
+      - name: Trial
+        run: |
+          set -euo pipefail
+          echo "127.0.0.1 zot.test" | sudo tee -a /etc/hosts
+          python3 -I "$GITHUB_WORKSPACE/zot-groups.py" "$RUNNER_TEMP/bin" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured lines
+        if: always()
+        run: |
+          s=$(tail -1 "$RUNNER_TEMP/out.txt"); echo "$s"
+          [ "$s" = "planned 80, measured 80, as expected 80" ]
