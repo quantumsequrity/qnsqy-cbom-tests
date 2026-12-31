@@ -1,0 +1,25 @@
+# No secrets, nothing is uploaded.
+name: ghostunnel-peer-chain
+on:
+  push:
+    branches: [ghostunnel-peer-chain]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trial
+        run: |
+          set -o pipefail
+          bash ghostunnel-peer-chain.sh 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured cases
+        if: always()
+        run: |
+          s=$(grep '^planned ' "$RUNNER_TEMP/out.txt" | tail -n 1); echo "$s"
+          [ "$s" = "planned 33, measured 33, as expected 33" ]
