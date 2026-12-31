@@ -1,4 +1,4 @@
-# Which TLS groups do the LDAP federation of Keycloak and seven directory
+# Which TLS groups do the LDAP federation of Keycloak and eight directory
 # servers agree on, with three versions of Java, over LDAPS and StartTLS?
 # Each row is a login on the login page, not only a connection.
 # README.md says which file does what.
@@ -21,7 +21,7 @@ defaults:
 
 jobs:
   login:
-    name: login through seven directory servers
+    name: login through eight directory servers
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:

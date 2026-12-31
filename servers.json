@@ -5,5 +5,6 @@
   "samba-ad-system-policy": {"ldap": [2007, 3007], "ldaps": [2008, 3008]},
   "openldap-ubuntu2004":    {"ldap": [2009, 3009], "ldaps": [2010, 3010]},
   "openldap-centos7-ecdhe": {"ldap": [2011, 3011], "ldaps": [2012, 3012]},
-  "openldap-centos7-dhe":   {"ldap": [2013, 3013], "ldaps": [2014, 3014]}
+  "openldap-centos7-dhe":   {"ldap": [2013, 3013], "ldaps": [2014, 3014]},
+  "openldap-centos7-as-installed": {"ldap": [2015, 3015], "ldaps": [2016, 3016]}
 }
