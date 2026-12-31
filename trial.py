@@ -2,18 +2,19 @@
 """The ML-DSA branch of Sparkle, tried with its own tools on macOS. README.md says what and why.
 
 Needs, as environment variables: TOOLS (folder with the Release build of the branch), OLD_SPARKLE (the `sparkle` program of
-release 2.11.2), OPENSSL (3.5), GO_SIDE (go/main.go, built), VERIFIER (verifier.m, built), WYCHEPROOF (a JSON file),
+release 2.11.2), OLD_GENERATE_KEYS (its `generate_keys`), OPENSSL (3.5), GO_SIDE (go/main.go, built), VERIFIER (verifier.m, built), WYCHEPROOF (a JSON file),
 UNIT_TEST_FILE (Tests/Resources/signed-test-file.txt of the branch).
 
 PLAN holds every case and its expected result before anything runs. The keys are made here, stay in one private folder,
 are never printed and are deleted at the end.
 """
-import base64, hashlib, http.server, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, threading, time
+import base64, hashlib, http.server, json, os, pathlib, plistlib, pty, re, shutil, subprocess, sys, tempfile, threading, time
 import xml.etree.ElementTree as ET
 
 env = os.environ
 TOOLS = pathlib.Path(env["TOOLS"])
 OPENSSL, GO, VERIFIER = env["OPENSSL"], env["GO_SIDE"], env["VERIFIER"]
+OLD_GENERATE_KEYS = pathlib.Path(env["OLD_GENERATE_KEYS"])
 SPARKLE = {"branch": TOOLS / "sparkle.app/Contents/MacOS/sparkle", "2.11.2": pathlib.Path(env["OLD_SPARKLE"])}
 PORT = 8931
 ACCOUNT = "sparkle-mldsa-trial"
@@ -110,10 +111,17 @@ plan("K10", "message of sign_update and generate_appcast for all refused files",
 plan("K11", "K03 imported and exported again by generate_keys, compared with the file of OpenSSL", "same bytes")
 plan("K12", "the file of K01 read by crypto/x509 of Go", "refused, names the seed-only command")
 
+plan("M01", "key of release 2.11.2 (exported by its generate_keys), imported by the branch: public EdDSA key", "same")
+plan("M02", "generate_keys on that account without a terminal", "exit 0, a note, no ML-DSA key")
+plan("M03", "generate_keys on that account in a terminal, answers y and a new account name", "same EdDSA key, an ML-DSA key beside it")
+plan("M04", "the old account afterwards", "EdDSA key only, same")
+plan("M05", "file signed with the pair, EdDSA signature checked by OpenSSL with the old public key, ML-DSA with the new one", "accepted accepted")
+
 # ---------------------------------------------------------------- helpers
 measured = {}
 os.umask(0o077)
 work = pathlib.Path(tempfile.mkdtemp(prefix="sparkle-mldsa-"))
+(work / "tmp").mkdir()
 
 
 def case(name, value):
@@ -580,6 +588,43 @@ def key_files():
     print("  Go says:", clean(text) if code else "")
 
 
+# ---------------------------------------------------------------- M: a key from before, taken over
+def old_key():
+    old, new = f"{ACCOUNT}-old", f"{ACCOUNT}-pair"
+    must(OLD_GENERATE_KEYS, "--account", old)
+    ed_old = must(OLD_GENERATE_KEYS, "--account", old, "-p").strip()
+    file = work / "m-old.key"
+    must(OLD_GENERATE_KEYS, "--account", old, "-x", file)
+    # an account of its own: the item that the other program made would open a question of the keychain
+    here = f"{ACCOUNT}-from-2.11.2"
+    must(TOOLS / "generate_keys", "--account", here, "-f", file)
+
+    def dump(account):
+        return json.loads(must(TOOLS / "generate_keys", "--account", account, "--dump"))
+
+    case("M01", "same" if dump(here) == {"SUPublicEDKey": ed_old} else "different")
+    code, text = run(TOOLS / "generate_keys", "--account", here, stdin=b"")
+    case("M02", f"exit {code}, {'a note' if 'can be migrated' in text else 'no note'}, "
+                + ("an ML-DSA key" if "SUPublicMLDSAKey" in dump(here) else "no ML-DSA key"))
+    terminal, end = pty.openpty()
+    p = subprocess.Popen([TOOLS / "generate_keys", "--account", here], stdin=end, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    os.write(terminal, f"y\n{new}\n".encode())
+    said = p.communicate(timeout=60)[0].decode()
+    os.close(terminal), os.close(end)
+    print("  it says:", clean(said[said.find("Migrated"):].split("\n")[0]))
+    pair = dump(new)
+    case("M03", f"{'same' if pair['SUPublicEDKey'] == ed_old else 'other'} EdDSA key, "
+                f"{'an' if len(base64.b64decode(pair.get('SUPublicMLDSAKey', ''))) == 2592 else 'no'} ML-DSA key beside it")
+    case("M04", "EdDSA key only, same" if dump(here) == {"SUPublicEDKey": ed_old} else "changed")
+    key_file = work / "m-pair.key"
+    must(TOOLS / "generate_keys", "--account", new, "-x", key_file)
+    update = write("m-update.zip", os.urandom(50_000))
+    signed = json.loads(must(TOOLS / "sign_update", "--key-file", key_file, "--dump", update))
+    out = Outside("m", base64.b64decode(ed_old), base64.b64decode(pair["SUPublicMLDSAKey"]))
+    case("M05", " ".join((out.openssl_ed(update, base64.b64decode(signed["edSignature"])),
+                          out.openssl_ml(update, base64.b64decode(signed["mlDsaSignature"])))))
+
+
 # ---------------------------------------------------------------- run
 def main():
     print(f"planned {len(PLAN)} cases")
@@ -600,6 +645,7 @@ def main():
             group("generate_appcast", lambda: appcasts(key_file, ed_key, ml_key, out))
             group("real updates", lambda: updates(ed_key, ml_key))
         group("key files", key_files)
+        group("a key from before", old_key)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     missing = [n for n in PLAN if n not in measured]

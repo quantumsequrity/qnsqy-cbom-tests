@@ -1,4 +1,4 @@
-# No secrets, nothing is uploaded, no server but the one on 127.0.0.1 inside the machine.
+# No secrets, no server but the one on 127.0.0.1 inside the machine. Between the jobs only the programs built here are handed on.
 name: sparkle-mldsa
 on:
   push:
@@ -6,25 +6,22 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: sparkle-mldsa
+  cancel-in-progress: true
 env:
   # branch mldsa of sparkle-project/Sparkle, pull request 3000, 31 December 2026
   SPARKLE_COMMIT: c30838a37ad91a252aaba1f174c84fbcc0e5fde6
   # release 2.11.2 of 30 December 2026
   RELEASE_COMMIT: 436ee087635f9632a2337e3f8ad0d91a6daeff65
 jobs:
-  tools:
-    name: tools on ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { image: macos-15, xcode: '26.3' }
-          - { image: macos-26, xcode: '26.6' }
-          - { image: macos-15-intel, xcode: '26.3' }
-    runs-on: ${{ matrix.image }}
-    timeout-minutes: 60
+  build:
+    name: build
+    # The image and the Xcode of the project's own workflow. The programs are universal and run on every machine below.
+    runs-on: macos-26
+    timeout-minutes: 45
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: trial, persist-credentials: false }
@@ -36,51 +33,89 @@ jobs:
         run: |
           sw_vers; uname -m; xcodebuild -version
           git -C sparkle log -1 --format='branch: %H %cI'; git -C sparkle-release log -1 --format='release: %H %cI'
-      - name: OpenSSL 3.5, Go 1.27.5, the test vectors of Wycheproof
+      - name: Release build of the branch, the command of the project's own workflow
+        working-directory: sparkle
+        run: |
+          xcodebuild build -project Sparkle.xcodeproj -scheme Distribution -configuration Release -derivedDataPath build > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
+          grep '^\*\* ' "$RUNNER_TEMP/build.log"; git status --short | head
+      - name: The updater and generate_keys of release 2.11.2
+        working-directory: sparkle-release
+        run: |
+          for scheme in sparkle-cli generate_keys; do
+            xcodebuild build -project Sparkle.xcodeproj -scheme $scheme -configuration Release -derivedDataPath build > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
+            grep '^\*\* ' "$RUNNER_TEMP/build.log"
+          done
+      - name: The verifier of the branch in a program of its own, and the Go side
+        working-directory: sparkle
+        run: |
+          set -euo pipefail
+          clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -fobjc-arc -O1 -w -o "$RUNNER_TEMP/verifier" "$GITHUB_WORKSPACE/trial/verifier.m" \
+            -DSPU_OBJC_DIRECT= -DSPU_OBJC_DIRECT_MEMBERS= -DBUILDING_SPARKLE_SOURCES_EXTERNALLY=1 -DSPARKLE_BUILD_LEGACY_DSA_SUPPORT=1 \
+            '-DSPARKLE_BUNDLE_IDENTIFIER="org.sparkle-project.Sparkle"' \
+            -ISparkle -IAutoupdate -IVendor/ed25519-sparkle/src -IVendor/mldsa-native \
+            Autoupdate/SUSignatureVerifier.m Sparkle/SUSignatures.m Sparkle/SUConstants.m Sparkle/SULog.m Sparkle/SPUVerifierInformation.m \
+            Vendor/ed25519-sparkle/src/{add_scalar,fe,ge,key_exchange,keypair,sc,seed,sha512,sign,verify}.c Vendor/mldsa-native/mldsa_native.c \
+            -framework Foundation -framework Security -framework CoreServices
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz
+          echo "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go.tar.gz" | shasum -a 256 -c -
+          tar -xzf go.tar.gz
+          for arch in arm64 amd64; do
+            (cd "$GITHUB_WORKSPACE/trial/go" && GOTOOLCHAIN=local GOARCH=$arch "$RUNNER_TEMP/go/bin/go" build -o "$RUNNER_TEMP/go-side-$arch" .)
+          done
+      - name: Hand the programs on
+        run: |
+          mkdir built built/branch built/release
+          cp -Rp sparkle/build/Build/Products/Release/{generate_keys,sign_update,generate_appcast,sparkle.app} built/branch/
+          cp -Rp sparkle-release/build/Build/Products/Release/{generate_keys,sparkle.app} built/release/
+          cp sparkle/Tests/Resources/signed-test-file.txt "$RUNNER_TEMP"/verifier "$RUNNER_TEMP"/go-side-* built/
+          for p in built/branch/{generate_keys,sign_update,generate_appcast} built/branch/sparkle.app/Contents/MacOS/sparkle built/verifier; do echo "$p: $(lipo -archs $p)"; done
+          tar -czf built.tar.gz built; ls -l built.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: built, path: built.tar.gz, retention-days: 1 }
+      - name: The unit tests for both architectures, to run them on macOS 15 too
+        working-directory: sparkle
+        run: |
+          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme Distribution -derivedDataPath ../unit ONLY_ACTIVE_ARCH=NO > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
+          grep '^\*\* ' "$RUNNER_TEMP/build.log"
+          cd .. && ls unit/Build/Products && tar -czf unit.tar.gz --exclude '*.dSYM' unit/Build/Products && ls -l unit.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: unit, path: unit.tar.gz, retention-days: 1 }
+
+  tools:
+    name: tools on ${{ matrix.image }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: built }
+      - name: This machine
+        run: sw_vers; uname -m; tar -xzf built.tar.gz; codesign --verify --strict built/branch/* && echo "the built programs are unchanged"
+      - name: OpenSSL 3.5 and the test vectors of Wycheproof
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           load() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | shasum -a 256 -c -; }
           if [ "$(uname -m)" = arm64 ]; then
-            load https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz go.tar.gz fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
             [ -x /opt/homebrew/opt/openssl@3/bin/openssl ] || brew install -q openssl@3 > brew.log 2>&1 || { tail -20 brew.log; exit 1; }
             openssl=/opt/homebrew/opt/openssl@3/bin/openssl
           else
-            load https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz go.tar.gz 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597
             # Homebrew has no built package of OpenSSL 3.5 for Intel, so it is built from the release
             load https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz openssl.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
             tar -xzf openssl.tar.gz
             (cd openssl-3.5.10 && ./Configure darwin64-x86_64-cc no-shared no-tests no-docs > ../openssl.log 2>&1 && make -j4 build_sw >> ../openssl.log 2>&1) || { tail -20 openssl.log; exit 1; }
             openssl=$RUNNER_TEMP/openssl-3.5.10/apps/openssl
           fi
-          tar -xzf go.tar.gz
           "$openssl" version; "$openssl" version | grep -q '^OpenSSL 3\.5\.'
           load https://raw.githubusercontent.com/C2SP/wycheproof/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1/mldsa_87_verify_test.json wycheproof.json 54adffe10f6dad7941ffd97f77ad4e5c85cb3a54d44cf5ce1c95cb1757b9ba14
-          (cd "$GITHUB_WORKSPACE/trial/go" && GOTOOLCHAIN=local "$RUNNER_TEMP/go/bin/go" build -o "$RUNNER_TEMP/go-side" .)
           echo "OPENSSL=$openssl" >> "$GITHUB_ENV"
-      - name: Release build of the branch, the command of the project's own workflow
-        working-directory: sparkle
-        run: |
-          xcodebuild build -project Sparkle.xcodeproj -scheme Distribution -configuration Release -derivedDataPath build > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E 'error:|BUILD' "$RUNNER_TEMP/build.log" | head -40; tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep 'BUILD' "$RUNNER_TEMP/build.log"; ls build/Build/Products/Release
-          lipo -archs build/Build/Products/Release/sign_update
-      - name: The updater of release 2.11.2
-        working-directory: sparkle-release
-        run: |
-          xcodebuild build -project Sparkle.xcodeproj -scheme sparkle-cli -configuration Release -derivedDataPath build > "$RUNNER_TEMP/build-release.log" 2>&1 || { grep -E 'error:|BUILD' "$RUNNER_TEMP/build-release.log" | head -40; tail -40 "$RUNNER_TEMP/build-release.log"; exit 1; }
-          grep 'BUILD' "$RUNNER_TEMP/build-release.log"
-          ls build/Build/Products/Release/sparkle.app/Contents/MacOS
-      - name: The verifier of the branch in a program of its own
-        working-directory: sparkle
-        run: |
-          clang -fobjc-arc -O1 -o "$RUNNER_TEMP/verifier" "$GITHUB_WORKSPACE/trial/verifier.m" \
-            -DSPU_OBJC_DIRECT= -DSPU_OBJC_DIRECT_MEMBERS= -DBUILDING_SPARKLE_SOURCES_EXTERNALLY=1 -DSPARKLE_BUILD_LEGACY_DSA_SUPPORT=1 \
-            '-DSPARKLE_BUNDLE_IDENTIFIER="org.sparkle-project.Sparkle"' \
-            -ISparkle -IAutoupdate -IVendor/ed25519-sparkle/src -IVendor/mldsa-native \
-            Autoupdate/SUSignatureVerifier.m Sparkle/SUSignatures.m Sparkle/SUConstants.m Sparkle/SULog.m Sparkle/SPUVerifierInformation.m \
-            Vendor/ed25519-sparkle/src/{add_scalar,fe,ge,key_exchange,keypair,sc,seed,sha512,sign,verify}.c Vendor/mldsa-native/mldsa_native.c \
-            -framework Foundation -framework Security -framework CoreServices 2>&1 | grep -E 'error|Undefined|symbol' || true
-          ls -l "$RUNNER_TEMP/verifier"
       - name: A keychain for this run
         run: |
           security create-keychain -p trial "$RUNNER_TEMP/trial.keychain-db"
@@ -91,10 +126,9 @@ jobs:
       - name: Trial
         run: |
           set -o pipefail
-          export TOOLS="$GITHUB_WORKSPACE/sparkle/build/Build/Products/Release"
-          export OLD_SPARKLE="$GITHUB_WORKSPACE/sparkle-release/build/Build/Products/Release/sparkle.app/Contents/MacOS/sparkle"
-          export GO_SIDE="$RUNNER_TEMP/go-side" VERIFIER="$RUNNER_TEMP/verifier" WYCHEPROOF="$RUNNER_TEMP/wycheproof.json"
-          export UNIT_TEST_FILE="$GITHUB_WORKSPACE/sparkle/Tests/Resources/signed-test-file.txt"
+          export TOOLS="$PWD/built/branch" OLD_SPARKLE="$PWD/built/release/sparkle.app/Contents/MacOS/sparkle" OLD_GENERATE_KEYS="$PWD/built/release/generate_keys"
+          export GO_SIDE="$PWD/built/go-side-$(uname -m | sed s/x86_64/amd64/)" VERIFIER="$PWD/built/verifier"
+          export WYCHEPROOF="$RUNNER_TEMP/wycheproof.json" UNIT_TEST_FILE="$PWD/built/signed-test-file.txt"
           python3 -I trial/trial.py 2>&1 | tee "$RUNNER_TEMP/out.txt"
       - name: Planned and measured
         if: always()
@@ -103,19 +137,34 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/trial.keychain-db"
 
-  their-tests:
-    name: the project's own tests on ${{ matrix.image }}
+  their-unit-tests:
+    name: the project's unit tests, built above, on ${{ matrix.image }}
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { image: macos-15, xcode: '26.3' }
-          - { image: macos-26, xcode: '26.6' }
-          - { image: macos-15-intel, xcode: '26.3' }
+        image: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 75
+    timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: trial, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: unit }
+      - name: Run them
+        run: |
+          sw_vers; uname -m; xcodebuild -version; tar -xzf unit.tar.gz
+          xcodebuild test-without-building -xctestrun unit/Build/Products/*.xctestrun -destination "platform=macOS,arch=$(uname -m)" -resultBundlePath "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/unit.log" 2>&1 || true
+          grep -E 'Executed [0-9]+ tests' "$RUNNER_TEMP/unit.log" | tail -1; python3 -I trial/count_tests.py 204 "$RUNNER_TEMP/unit.xcresult" || { tail -5 "$RUNNER_TEMP/unit.log" | cut -c1-400; exit 1; }
+
+  their-tests:
+    name: the project's own tests on macos-26
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: trial, persist-credentials: false }
@@ -128,13 +177,13 @@ jobs:
       - name: Build and run the unit tests
         working-directory: sparkle
         run: |
-          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme Distribution -enableCodeCoverage YES -derivedDataPath build > "$RUNNER_TEMP/unit-build.log" 2>&1 || { grep -E 'error:|BUILD' "$RUNNER_TEMP/unit-build.log" | head -40; exit 1; }
+          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme Distribution -enableCodeCoverage YES -derivedDataPath build > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
           xcodebuild test-without-building -project Sparkle.xcodeproj -scheme Distribution -enableCodeCoverage YES -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/unit.log" 2>&1 || true
           grep -E 'Executed [0-9]+ tests' "$RUNNER_TEMP/unit.log" | tail -1; python3 -I ../trial/count_tests.py 204 "$RUNNER_TEMP/unit.xcresult"
       - name: Build and run the UI tests
         if: always()
         working-directory: sparkle
         run: |
-          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme UITests -configuration Debug -derivedDataPath build > "$RUNNER_TEMP/ui-build.log" 2>&1 || { grep -E 'error:|BUILD' "$RUNNER_TEMP/ui-build.log" | head -40; exit 1; }
+          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme UITests -configuration Debug -derivedDataPath build > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
           xcodebuild test-without-building -project Sparkle.xcodeproj -scheme UITests -configuration Debug -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/ui.xcresult" > "$RUNNER_TEMP/ui.log" 2>&1 || true
           grep -E 'Executed [0-9]+ tests' "$RUNNER_TEMP/ui.log" | tail -1; python3 -I ../trial/count_tests.py 4 "$RUNNER_TEMP/ui.xcresult"
