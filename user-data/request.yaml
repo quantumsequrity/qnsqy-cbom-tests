@@ -1,0 +1,9 @@
+#cloud-config
+ssh_deletekeys: true
+ssh_genkeytypes:
+  - ecdsa
+  - rsa
+
+ssh_genkeybits:
+  ecdsa: 384
+  rsa: 4096

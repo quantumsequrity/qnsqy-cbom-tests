@@ -1,0 +1,111 @@
+# Boots official cloud images in QEMU on GitHub's machine and looks which SSH host keys cloud-init leaves there. README.md explains it.
+# No secrets, nothing is uploaded. Every host key is made inside a machine that is thrown away; the log shows public fingerprints only.
+name: cloud-init-hostkeys
+on:
+  push:
+    branches: [cloud-init-hostkeys]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  boot:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04
+            login: ubuntu
+            url: https://cloud-images.ubuntu.com/releases/noble/release-20261213
+            file: ubuntu-24.04-server-cloudimg-amd64.img
+            sums: SHA256SUMS
+            digest: ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
+          - name: Ubuntu 26.04
+            login: ubuntu
+            url: https://cloud-images.ubuntu.com/releases/resolute/release-20261212
+            file: ubuntu-26.04-server-cloudimg-amd64.img
+            sums: SHA256SUMS
+            digest: 3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0
+          - name: Ubuntu 26.10
+            login: ubuntu
+            url: https://cloud-images.ubuntu.com/releases/stonking/release-20261203
+            file: ubuntu-26.10-server-cloudimg-amd64.img
+            sums: SHA256SUMS
+            digest: 6a412b880c4ba62ce0a4834eebaf62dcc922471f186198871694284799e18680
+          - name: Debian 13
+            login: debian
+            url: https://cloud.debian.org/images/cloud/trixie/20261231-2709
+            file: debian-13-genericcloud-amd64-20261231-2709.qcow2
+            sums: SHA512SUMS
+            digest: 4ed4ca0324d7467c10414767eb175df9f72e8e848c3d5fcc708de1809980fadbda640d108b25124ec2b575391229f24392d95e6ee3c7f4039f7c42dbf70ab4cd
+    env:
+      # pull request 7426 of canonical/cloud-init as it was on 31 December 2026, against main of that day
+      BASE: f8677636e7dc3ae0ac6ceb826eb368e48e3ee34b
+      HEAD: 1b8acf645c218754a039a67bf5baacba38fbe603
+      DIFF: 3c45a6d14185d8df4fb9c41f05310f61b153a6ce12ac6133c0b821f51f6e0c47
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: QEMU with KVM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils socat > /dev/null
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm; qemu-system-x86_64 --version | head -n 1; ssh -V; nproc; df -h "$RUNNER_TEMP" | tail -n 1
+
+      - name: The official image, checked against its published checksum
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "${{ matrix.url }}/${{ matrix.sums }}"
+          curl -fsSL --retry 3 -O "${{ matrix.url }}/${{ matrix.file }}"
+          grep -E '[ *]${{ matrix.file }}$' ${{ matrix.sums }} | tee published
+          grep -q '^${{ matrix.digest }} ' published      # the published checksum is the one that this file names
+          sums=${{ matrix.sums }}; tool=$(tr 'A-Z' 'a-z' <<< "${sums%SUMS}")sum
+          "$tool" -c published
+
+      - name: Pull request 7426, only its two files under cloudinit/
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o 7426.diff "https://github.com/canonical/cloud-init/compare/$BASE...$HEAD.diff"
+          echo "$DIFF  7426.diff" | sha256sum -c
+          git apply --stat --include='cloudinit/*' 7426.diff
+
+      - name: The two configurations of the issue, word for word
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/canonical/cloud-init/issues/7333 --jq .body | tr -d '\r' > "$RUNNER_TEMP/issue.md" || true
+          python3 -I - "$RUNNER_TEMP/issue.md" user-data/request.yaml user-data/issue-workaround.yaml << 'PY'
+          import sys
+          body = open(sys.argv[1], encoding="utf-8").read()
+          for name in sys.argv[2:]:
+              print(name, "stands word for word in the issue:", open(name, encoding="utf-8").read() in body)
+          PY
+
+      - name: Boots
+        env:
+          LOGIN: ${{ matrix.login }}
+        run: |
+          mkdir "$RUNNER_TEMP/trial"
+          export IMAGE="$RUNNER_TEMP/${{ matrix.file }}" PATCH="$RUNNER_TEMP/7426.diff" WORK="$RUNNER_TEMP/trial"
+          bash hostkeys.sh 2>&1 | tee "$RUNNER_TEMP/out.txt"
+
+      - name: Table, planned and measured
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.name }}: $(sed -n 's/^versions in all boots: *//p' "$RUNNER_TEMP/out.txt")"
+            echo "| user data | host keys on the disk | offered on port 22 | keys written before or after port 22 opened | sign-in | cloud-init status | schema |"
+            echo "|---|---|---|---|---|---|---|"
+            cat "$RUNNER_TEMP/trial/table.md"
+            echo; grep '^SUMMARY' "$RUNNER_TEMP/out.txt"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          grep '^BAD' "$RUNNER_TEMP/out.txt" || true
+          grep -qx 'SUMMARY boots planned=15 measured=15, checks planned=108 measured=108 bad=0' "$RUNNER_TEMP/out.txt"

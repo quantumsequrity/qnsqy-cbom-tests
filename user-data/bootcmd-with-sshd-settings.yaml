@@ -1,0 +1,37 @@
+#cloud-config
+ssh_deletekeys: false
+ssh_genkeytypes: [ecdsa]
+bootcmd:
+  - - cloud-init-per
+    - instance
+    - hostkeys
+    - sh
+    - -ec
+    - |
+      rm -f /etc/ssh/ssh_host_*key*
+      ssh-keygen -q -t ecdsa -b 384 -N '' -f /etc/ssh/ssh_host_ecdsa_key
+write_files:
+  - path: /etc/ssh/sshd_config.d/01-fips-hardening.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      # Server authentication
+      HostKey /etc/ssh/ssh_host_ecdsa_key
+      HostKeyAlgorithms ecdsa-sha2-nistp384
+      # Require 4k
+      RequiredRSASize 4096
+      # Key establishment
+      KexAlgorithms ecdh-sha2-nistp384
+      # Authenticated encryption
+      Ciphers aes256-gcm@openssh.com
+      # MAC configuration (unused with AES-GCM)
+      MACs hmac-sha2-512-etm@openssh.com
+      # User authentication
+      PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-sha2-nistp384
+      # Authentication policy
+      PubkeyAuthentication yes
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      HostbasedAuthentication no
+      PermitRootLogin no
+      Compression no
