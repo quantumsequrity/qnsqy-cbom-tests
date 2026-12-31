@@ -1,0 +1,218 @@
+######## 0. versions
+Client version: edge-26.12.5
+Client version: dev-pr15888
+Server Version: v1.37.0
+Client Version: util.Version{GitVersion:"v2.7.0", GitCommit:"924cd4aa54c43871093f67d910fc7
+
+######## 1. cert-manager before 1.22, certificates of the documentation unchanged
+namespace/linkerd created
+quay.io/jetstack/cert-manager-controller:v1.21.1
+NAME: trust-manager
+LAST DEPLOYED: Thu Dec 31 05:43:49 2026
+NAMESPACE: cert-manager
+issuer.cert-manager.io/linkerd-trust-root-issuer created
+/tmp/anchor.yaml:  privateKey:
+/tmp/anchor.yaml-    rotationPolicy: Always
+/tmp/anchor.yaml-    algorithm: ECDSA
+--
+/tmp/issuer.yaml:  privateKey:
+/tmp/issuer.yaml-    rotationPolicy: Always
+/tmp/issuer.yaml-    algorithm: ECDSA
+certificate.cert-manager.io/linkerd-trust-anchor created
+certificate.cert-manager.io/linkerd-trust-anchor condition met
+clusterissuer.cert-manager.io/linkerd-identity-issuer created
+certificate.cert-manager.io/linkerd-identity-issuer created
+certificate.cert-manager.io/linkerd-identity-issuer condition met
+secret/linkerd-previous-anchor created
+bundle.trust.cert-manager.io/linkerd-identity-trust-roots created
+CASE ok   curve of the issuer with the old cert-manager: prime256v1
+
+######## 2. Linkerd, released edge, as in the documentation
+namespace/linkerd labeled
+Rendering Linkerd CRDs...
+Next, run `linkerd install | kubectl apply -f -` to install the control plane.
+
+Warning: resource namespaces/linkerd is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.
+Waiting for deployment "linkerd-destination" rollout to finish: 0 of 1 updated replicas are available...
+deployment "linkerd-destination" successfully rolled out
+deployment "linkerd-identity" successfully rolled out
+Waiting for deployment "linkerd-proxy-injector" rollout to finish: 0 of 1 updated replicas are available...
+deployment "linkerd-proxy-injector" successfully rolled out
+namespace/plain created
+namespace/app created
+namespace/app annotated
+deployment.apps/probe created
+deployment.apps/web created
+service/web exposed
+deployment.apps/client created
+Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "client" rollout to finish: 1 old replicas are pending termination...
+deployment "client" successfully rolled out
+deployment "web" successfully rolled out
+deployment "probe" successfully rolled out
+  linkerd-trust-anchor: key prime256v1, signed with ecdsa-with-SHA256
+  linkerd-identity-issuer: key prime256v1, signed with ecdsa-with-SHA256
+  anchors in the bundle: 1
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   P-256 issuer and anchor, linkerd check, released edge: anchor=1 issuer=1
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   P-256 issuer and anchor, linkerd check, pull request: anchor=1 issuer=1
+    requests with tls="true" and the identity of web: 74, then 94
+CASE ok   P-256, mutual TLS between two pods: yes
+        Verify return code: 0 (ok)
+       a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA256
+     0 s:CN=default.app.serviceaccount.identity.linkerd.cluster.local
+     1 s:CN=identity.linkerd.cluster.local
+    Negotiated TLS1.3 group: X25519MLKEM768
+    New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+    Verification: OK
+    Verify return code: 0 (ok)
+CASE ok   P-256, negotiated group: X25519MLKEM768
+  leaf: (256 bit) ECDSA-SHA256 key ECDSA 
+CASE ok   control: a foreign anchor does not verify the proxy: no
+
+######## 3. cert-manager 1.22, nothing else changed
+quay.io/jetstack/cert-manager-controller:v1.22.0
+CASE ok   the upgrade alone keeps the old issuer key: prime256v1
+
+######## 4. the issuer is renewed while the pods run: P-384 under the old P-256 anchor
+Manually triggered issuance of Certificate linkerd/linkerd-identity-issuer
+CASE ok   curve of the renewed issuer: secp384r1
+  waiting for the identity service to load it
+1s    Normal   IssuerUpdated   deployment/linkerd-identity   Updated identity issuer
+  linkerd-trust-anchor: key prime256v1, signed with ecdsa-with-SHA256
+  linkerd-identity-issuer: key secp384r1, signed with ecdsa-with-SHA256
+  anchors in the bundle: 1
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    × issuer cert is using supported crypto algorithm
+        issuer certificate must use P-256 curve for public key, instead P-384 was used
+        see https://linkerd.io/2/checks/#l5d-identity-issuer-cert-uses-supported-crypto for hints
+CASE ok   P-384 issuer, P-256 anchor, linkerd check, released edge: anchor=1 issuer=0
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   P-384 issuer, P-256 anchor, linkerd check, pull request: anchor=1 issuer=1
+    requests with tls="true" and the identity of web: 613, then 632
+CASE ok   old pods, mutual TLS after the renewal: yes
+    requests with tls="true" and the identity of web: 721, then 740
+CASE ok   new web pod with a certificate of the P-384 issuer, old client pod, mutual TLS: yes
+        Verify return code: 0 (ok)
+       a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA256
+       a:PKEY: EC, (secp384r1); sigalg: ecdsa-with-SHA256
+     0 s:CN=default.app.serviceaccount.identity.linkerd.cluster.local
+     1 s:CN=identity.linkerd.cluster.local
+    Negotiated TLS1.3 group: X25519MLKEM768
+    New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+    Verification: OK
+    Verify return code: 0 (ok)
+CASE ok   new web pod, negotiated group: X25519MLKEM768
+  leaf: (256 bit) ECDSA-SHA256 key ECDSA 
+CASE ok   failed requests of the client during step 4: 0
+CASE ok   linkerd upgrade, released edge, exit code: 1
+failed to validate issuer credentials: must use P-256 curve for public key, instead P-384 was used
+CASE ok   linkerd upgrade, pull request, exit code: 0
+
+######## 5. what works today with the released edge: size 256 on the issuer, then a renewal
+certificate.cert-manager.io/linkerd-identity-issuer patched
+  linkerd-trust-anchor: key prime256v1, signed with ecdsa-with-SHA256
+  linkerd-identity-issuer: key prime256v1, signed with ecdsa-with-SHA256
+  anchors in the bundle: 1
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   issuer with size 256, linkerd check, released edge: anchor=1 issuer=1
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   issuer with size 256, linkerd check, pull request: anchor=1 issuer=1
+certificate.cert-manager.io/linkerd-identity-issuer patched
+Manually triggered issuance of Certificate linkerd/linkerd-identity-issuer
+  back to the documentation: secp384r1
+
+######## 6. a new P-384 trust anchor beside the old one, steps 1 to 7 of the documentation
+Manually triggered issuance of Certificate cert-manager/linkerd-trust-anchor
+CASE ok   curve of the new anchor: secp384r1
+CASE ok   anchors in the bundle: 2
+  linkerd-trust-anchor: key secp384r1, signed with ecdsa-with-SHA384
+  linkerd-identity-issuer: key secp384r1, signed with ecdsa-with-SHA256
+  anchors in the bundle: 2
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    × issuer cert is using supported crypto algorithm
+        issuer certificate must use P-256 curve for public key, instead P-384 was used
+        see https://linkerd.io/2/checks/#l5d-identity-issuer-cert-uses-supported-crypto for hints
+CASE ok   two anchors, P-384 issuer of the old one, linkerd check, released edge: anchor=1 issuer=0
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   two anchors, P-384 issuer of the old one, linkerd check, pull request: anchor=1 issuer=1
+    requests with tls="true" and the identity of web: 1122, then 1142
+CASE ok   pods that know only the old anchor, mutual TLS: yes
+CASE ok   failed requests of the client so far in step 6: 0
+Manually triggered issuance of Certificate linkerd/linkerd-identity-issuer
+    requests with tls="true" and the identity of web: 26, then 45
+CASE ok   all restarted, issuer of the new anchor, mutual TLS: yes
+        Verify return code: 0 (ok)
+       a:PKEY: EC, (prime256v1); sigalg: ecdsa-with-SHA256
+       a:PKEY: EC, (secp384r1); sigalg: ecdsa-with-SHA384
+     0 s:CN=default.app.serviceaccount.identity.linkerd.cluster.local
+     1 s:CN=identity.linkerd.cluster.local
+    Negotiated TLS1.3 group: X25519MLKEM768
+    New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+    Verification: OK
+    Verify return code: 0 (ok)
+CASE ok   same, negotiated group: X25519MLKEM768
+  leaf: (256 bit) ECDSA-SHA256 key ECDSA 
+secret/linkerd-previous-anchor configured
+  linkerd-trust-anchor: key secp384r1, signed with ecdsa-with-SHA384
+  linkerd-identity-issuer: key secp384r1, signed with ecdsa-with-SHA384
+  anchors in the bundle: 1
+    × trust anchors are using supported crypto algorithm
+        Invalid trustAnchors:
+    	* 224336488645713199311063132944314519844182680686 root.linkerd.cluster.local must use P-256 curve for public key, instead P-384 was used
+CASE ok   only P-384, linkerd check, released edge: anchor=0 issuer=0
+    √ trust anchors are using supported crypto algorithm
+    √ trust anchors are within their validity period
+    √ trust anchors are valid for at least 60 days
+    √ issuer cert is using supported crypto algorithm
+    √ issuer cert is within its validity period
+    ‼ issuer cert is valid for at least 60 days
+CASE ok   only P-384, linkerd check, pull request: anchor=1 issuer=1
+    requests with tls="true" and the identity of web: 52, then 72
+CASE ok   only P-384, mutual TLS: yes
+
+whole linkerd check, pull request, at the end:
+‼ issuer cert is valid for at least 60 days
+‼ cli is up-to-date
+‼ control plane and cli versions match
+‼ control plane proxies and cli versions match
+Status check results are √
+
+SUMMARY planned=29 measured=29 ok=29 bad=0
