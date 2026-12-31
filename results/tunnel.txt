@@ -1,0 +1,53 @@
+## tunnel only, defaults, run 1, before
+big: Ok(Ok((250000, 256000000, 1.5042672700000002)))
+two at once: Ok((Ok((250000, 256000000, 2.787597708)), Ok((250000, 256000000, 2.831144505)))) wall 2.83
+## tunnel only, defaults, run 1, after
+big: Ok(Ok((250000, 256000000, 1.637770319)))
+two at once: Ok((Ok((250000, 256000000, 2.7524932)), Ok((250000, 256000000, 2.760278157)))) wall 2.76
+## tunnel only, defaults, run 2, before
+big: Ok(Ok((250000, 256000000, 1.391908379)))
+two at once: Ok((Ok((250000, 256000000, 2.711895095)), Ok((250000, 256000000, 2.718826296)))) wall 2.72
+## tunnel only, defaults, run 2, after
+big: Ok(Ok((250000, 256000000, 1.400583664)))
+two at once: Ok((Ok((250000, 256000000, 2.4701326)), Ok((250000, 256000000, 2.465896888)))) wall 2.47
+## tunnel only, defaults, run 3, before
+big: Ok(Ok((250000, 256000000, 1.2179105909999999)))
+two at once: Ok((Ok((250000, 256000000, 2.286461029)), Ok((250000, 256000000, 2.328311153)))) wall 2.33
+## tunnel only, defaults, run 3, after
+big: Ok(Ok((250000, 256000000, 1.145650782)))
+two at once: Ok((Ok((250000, 256000000, 2.205048156)), Ok((250000, 256000000, 2.214437492)))) wall 2.21
+## tunnel only, cancel, unread socket, before
+cancel: sent Ok(()), ended after 0.07 s: Error { kind: Db, cause: Some(DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E57014), message: "canceling statement due to user reque
+  same connection after it: Ok(Ok((250000, 256000000, 1.2475772649999999)))
+small: row from postgres
+one socket left unread, another connection through the same tunnel: Err("NO ANSWER in 10 s")
+  unread socket read again: 256022408 bytes in 1.12 s, timeout false
+big: Ok(Ok((250000, 256000000, 1.143370014)))
+## tunnel only, cancel, unread socket, after
+cancel: sent Ok(()), ended after 0.10 s: Error { kind: Db, cause: Some(DbError { severity: "ERROR", parsed_severity: Some(Error), code: SqlState(E57014), message: "canceling statement due to user reque
+  same connection after it: Ok(Ok((250000, 256000000, 1.038901393)))
+small: row from postgres
+one socket left unread, another connection through the same tunnel: Ok(Ok((1000, 1024000, 0.009354506)))
+  unread socket read again: 256007701 bytes in 0.94 s, timeout false
+big: Ok(Ok((250000, 256000000, 1.117018172)))
+## RekeyLimit 10M, port 2211, before
+big: Ok(Ok((250000, 256000000, 1.337261542)))
+two at once: Ok((Ok((250000, 256000000, 2.604962278)), Ok((250000, 256000000, 2.604704843)))) wall 2.61
+small: row from postgres
+one socket left unread, another connection through the same tunnel: Err("NO ANSWER in 10 s")
+  unread socket read again: 256032059 bytes in 1.35 s, timeout false
+key exchanges in the server log: 102
+## RekeyLimit 10M, port 2211, after
+big: Ok(Ok((250000, 256000000, 1.771460871)))
+two at once: Ok((Ok((250000, 256000000, 3.573024992)), Ok((250000, 256000000, 3.572246359)))) wall 3.57
+small: row from postgres
+one socket left unread, another connection through the same tunnel: Ok(Ok((1000, 1024000, 0.009007461)))
+  unread socket read again: 256008192 bytes in 1.66 s, timeout false
+key exchanges in the server log: 102
+## RekeyLimit 10M, port 2212, after
+big: Ok(Ok((250000, 256000000, 1.783536533)))
+two at once: Ok((Ok((250000, 256000000, 3.709465994)), Ok((250000, 256000000, 3.7493661339999997)))) wall 3.75
+small: row from postgres
+one socket left unread, another connection through the same tunnel: Ok(Ok((1000, 1024000, 0.009322203)))
+  unread socket read again: 256056835 bytes in 1.65 s, timeout false
+key exchanges in the server log: 102

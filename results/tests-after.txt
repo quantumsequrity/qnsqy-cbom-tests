@@ -1,0 +1,112 @@
+after
+test dns_cache::tests::connect_tcp_evicts_stale_cached_ip_and_retries_fresh_resolution ... ok
+test http_tunnel::tests::legacy_pool_reconnects_until_its_guard_or_parent_tunnel_is_dropped ... ok
+test db::tls_tests::apply_tls_certificates_builds_with_ca_and_client_cert ... ok
+test result: ok. 126 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test db::clickhouse_driver::tests::connection_test_error_carries_the_reqwest_source_chain ... ok
+test db::sqlite_worker::tests::maps_remote_uname_to_agent_linux_platforms ... ok
+test db::sqlite_worker::tests::default_placement_is_session ... ok
+test db::sqlite_worker::tests::proxy_only_sqlite_uses_remote_worker_validation ... ok
+test db::sqlite_worker::tests::query_keeps_blob_locators_and_old_worker_payloads_report_none ... ok
+test db::sqlite_worker::tests::remote_command_failure_keeps_stderr ... ok
+test db::sqlite_worker::tests::remote_download_requires_a_successful_non_empty_transfer ... ok
+test db::sqlite_worker::tests::remote_sqlite_exists_requires_a_regular_file ... ok
+test db::sqlite_worker::tests::remote_sqlite_path_uses_linux_semantics_on_every_desktop_platform ... ok
+test db::sqlite_worker::tests::remote_sqlite_requires_a_transport_layer ... ok
+test db::sqlite_worker::tests::session_placement_removes_worker_on_disconnect ... ok
+test db::sqlite_worker::tests::sqlite_worker_chain_id_is_distinct_from_connection_id ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_accepts_proxy_before_final_ssh ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_keeps_earlier_ssh_hops_in_the_prefix ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_rejects_http_tunnel_layers ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_rejects_proxy_only ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_rejects_ssh_followed_by_proxy ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_rejects_unresolved_profile_stubs ... ok
+test db::sqlite_worker::tests::sqlite_worker_route_uses_resolved_final_ssh ... ok
+test db::sqlite_worker::tests::read_jsonl_line_stops_at_newline_and_enforces_size_cap ... ok
+test db::sqlite_worker::tests::transport_worker_authentication_cancellation_closes_acquired_handle ... ok
+test db::sqlite_worker::tests::transport_worker_frozen_route_compares_only_consumed_final_ssh_fields ... ok
+test db::sqlite_worker::tests::transport_worker_cleanup_keeps_original_private_paths_and_observes_session_exit ... ok
+test db::sqlite_worker::tests::transport_worker_session_paths_are_private_to_each_candidate ... ok
+test db::sqlite_worker::tests::worker_upload_uses_a_private_part_file_and_checks_size ... ok
+test db::sqlite_worker::tests::transport_worker_cancelled_home_read_closes_original_session ... ok
+test db::ssh_proxy_command::tests::candidate_permission_error_names_attempted_path ... ok
+test db::ssh_tunnel::tests::automatic_local_port_uses_the_tunnel_listening_scope ... ok
+test db::ssh_tunnel::tests::chain_plan_routes_each_hop_to_next_endpoint ... ok
+test db::ssh_tunnel::tests::changed_host_key_is_reported ... ok
+test db::ssh_tunnel::tests::changed_host_prompt_continue_is_session_only ... ok
+test db::ssh_tunnel::tests::changed_host_prompt_reject_aborts_handshake ... ok
+test db::ssh_tunnel::tests::classifies_every_agent_attempt_outcome ... ok
+test db::ssh_tunnel::tests::changed_host_prompt_update_replaces_key ... ok
+test db::ssh_tunnel::tests::concurrent_status_transitions_never_expose_a_torn_state ... ok
+test db::sqlite_worker::tests::transport_worker_frozen_start_and_early_error_close_original_session ... ok
+test db::ssh_tunnel::tests::detects_keyboard_interactive_auth_method ... ok
+test db::ssh_tunnel::tests::evicting_a_failed_tunnel_releases_its_local_port_before_the_error_is_returned ... ok
+test db::ssh_tunnel::tests::decode_ssh_private_key_reports_clear_errors_without_leaking_raw_asn1_tags ... ok
+test db::ssh_tunnel::tests::healthy_port_reports_only_usable_entries_and_never_evicts ... ok
+test db::ssh_tunnel::tests::load_ssh_private_key_decrypts_legacy_openssl_ec_keys_3des_and_aes ... ok
+test db::ssh_tunnel::tests::load_ssh_private_key_decrypts_legacy_openssl_rsa_keys_3des_and_aes ... ok
+test db::ssh_tunnel::tests::local_port_hides_a_tunnel_with_a_recorded_failure ... ok
+test db::ssh_tunnel::tests::local_port_reuses_existing_chain_entry ... ok
+test db::ssh_tunnel::tests::netcat_fallback_quotes_the_target_for_the_remote_shell ... ok
+test db::ssh_tunnel::tests::no_partial_success_reports_the_factor_as_rejected ... ok
+test db::ssh_tunnel::tests::normalizes_ssh_fingerprint_forms ... ok
+test db::ssh_tunnel::tests::partial_success_reports_the_factor_as_accepted_not_rejected ... ok
+test db::ssh_tunnel::tests::concurrent_tunnel_starts_share_one_handshake ... ok
+test db::ssh_tunnel::tests::password_fallback_only_when_server_offers_it ... ok
+test db::ssh_tunnel::tests::forwarded_connection_checks_logical_host_identity ... ok
+test db::ssh_tunnel::tests::password_auth_continues_with_keyboard_interactive_totp ... ok
+test db::ssh_tunnel::tests::prohibited_direct_tcpip_does_not_run_netcat_by_default ... ok
+test db::ssh_tunnel::tests::public_key_auth_continues_with_keyboard_interactive_totp ... ok
+test db::ssh_tunnel::tests::replace_updates_changed_host_key ... ok
+test db::ssh_tunnel::tests::requested_local_port_conflict_is_reported ... ok
+test db::ssh_tunnel::tests::requested_local_port_conflicts_with_a_listener_on_the_sibling_address ... ok
+test db::ssh_tunnel::tests::requested_local_port_is_bound_exactly ... ok
+test db::ssh_tunnel::tests::connect_and_authenticate_accepts_legacy_3des_pem_rsa_key ... ok
+test db::ssh_tunnel::tests::reconnect_auth_failure_is_reported_instead_of_a_dead_local_port ... ok
+test db::ssh_tunnel::tests::sanitizes_invalid_openssh_private_key_comment ... ok
+test db::ssh_tunnel::tests::rejected_public_key_reports_what_the_server_refused ... ok
+test db::ssh_tunnel::tests::requested_local_port_tunnel_listens_on_that_port_and_forwards ... ok
+test db::ssh_tunnel::tests::ssh_agent_socket_path_expands_current_user_home ... ok
+test db::ssh_tunnel::tests::ssh_agent_socket_path_expands_named_user_home ... ok
+test db::ssh_tunnel::tests::ssh_agent_socket_path_preserves_absolute_path ... ok
+test db::ssh_tunnel::tests::ssh_client_config_keeps_each_extension_marker_once ... ok
+test db::ssh_tunnel::tests::ssh_client_config_keeps_legacy_cbc_ciphers_after_safe_defaults ... ok
+test db::ssh_tunnel::tests::ssh_client_config_keeps_legacy_kex_after_safe_defaults ... ok
+test db::ssh_tunnel::tests::ssh_client_config_keeps_legacy_mac_after_safe_defaults ... ok
+test db::ssh_tunnel::tests::ssh_client_config_lowers_group_exchange_minimum_for_legacy_servers ... ok
+test db::ssh_tunnel::tests::ssh_client_config_moves_extension_markers_to_kex_tail ... ok
+test db::ssh_tunnel::tests::ssh_client_config_offers_sha1_group_exchange_kex_last ... ok
+test db::ssh_tunnel::tests::ssh_client_config_offers_sntrup_kex_and_preserves_legacy_fallbacks ... ok
+test db::ssh_tunnel::tests::stopped_agent_error_reports_attempted_and_total_counts ... ok
+test db::ssh_tunnel::tests::restarting_a_failed_tunnel_on_the_same_local_port_reports_the_ssh_error_not_a_bind_conflict ... ok
+test db::ssh_tunnel::tests::successful_reconnect_clears_failure_before_port_reuse ... ok
+test db::ssh_tunnel::tests::tofu_prompt_deadline_does_not_revive_an_expired_network_budget ... ok
+test db::ssh_tunnel::tests::tofu_prompt_deadline_uses_the_actual_prompt_start ... ok
+test db::ssh_tunnel::tests::tofu_unknown_host_check_then_learn_records_it ... ok
+test db::ssh_tunnel::tests::slow_host_key_acceptance_does_not_time_out_the_connection ... ok
+test db::ssh_tunnel::tests::socks5_proxy_forwards_requested_target_over_ssh ... ok
+test db::ssh_tunnel::tests::stopping_a_tunnel_releases_its_requested_local_port_before_returning ... ok
+test db::ssh_tunnel::tests::transport_chain_cancellation_closes_unregistered_listener ... ok
+test db::ssh_tunnel::tests::transport_chain_later_hop_failure_closes_unregistered_listener ... ok
+test db::ssh_tunnel::tests::transport_layers_bind_the_requested_final_ssh_local_port_across_restarts ... ok
+test db::ssh_tunnel::tests::transport_tunnel_registration_cancellation_closes_unregistered_listener ... ok
+test db::ssh_tunnel::tests::trusted_host_skips_prompt ... ok
+test db::ssh_tunnel::tests::tunnel_falls_back_to_netcat_when_direct_tcpip_is_prohibited ... ok
+test db::ssh_tunnel::tests::unknown_host_prompt_accept_learns_key ... ok
+test db::ssh_tunnel::tests::unknown_host_prompt_accept_without_remember_is_session_only ... ok
+test db::ssh_tunnel::tests::unknown_host_without_persist_permission_is_rejected ... ok
+test db::ssh_tunnel::tests::windows_ssh_agent_defaults_to_openssh_then_pageant ... ok
+test db::ssh_tunnel::tests::unknown_host_prompt_reject_aborts_handshake ... ok
+test db::ssh_tunnel::tests::windows_ssh_agent_uses_only_the_configured_pipe ... ok
+test db::ssh_tunnel::tests::zero_hop_timeout_uses_default ... ok
+test db::ssh_tunnel::tests::unknown_host_without_gateway_fails_closed ... ok
+test db::ssh_tunnel::tests::unknown_host_without_persist_permission_does_not_leak_password ... ok
+test result: ok. 528 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 19.50s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

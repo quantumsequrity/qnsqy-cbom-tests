@@ -1,0 +1,26 @@
+## before
+host key RSA 1024, port 2213: small: row from postgres
+host key RSA 1024, port 2214: small: row from postgres
+login key rsa_openssh: small: row from postgres
+login key rsa_pem: small: row from postgres
+login key rsa_pkcs8: small: row from postgres
+login key rsa1024_pem: small: row from postgres
+login key ec256: small: row from postgres
+login key ec384: small: row from postgres
+login key ec521: tunnel error: SSH public key authentication failed: the server rejected the key (remaining_methods=MethodSet([]))
+login key ec256_pem: small: row from postgres
+login key ec256_pkcs8: small: row from postgres
+login key ed_pkcs8: tunnel error: SSH keyboard-interactive authentication failed (remaining_methods=MethodSet([PublicKey, KeyboardInteractive]), partial_success=false)
+## after
+host key RSA 1024, port 2213: small: row from postgres
+host key RSA 1024, port 2214: small: row from postgres
+login key rsa_openssh: small: row from postgres
+login key rsa_pem: small: row from postgres
+login key rsa_pkcs8: small: row from postgres
+login key rsa1024_pem: small: row from postgres
+login key ec256: small: row from postgres
+login key ec384: small: row from postgres
+login key ec521: small: row from postgres
+login key ec256_pem: small: row from postgres
+login key ec256_pkcs8: small: row from postgres
+login key ed_pkcs8: tunnel error: SSH keyboard-interactive authentication failed (remaining_methods=MethodSet([PublicKey, KeyboardInteractive]), partial_success=false)

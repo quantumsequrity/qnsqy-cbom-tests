@@ -1,0 +1,6 @@
+sntrup:       4 algorithm: (no match);      2 algorithm: sntrup761x25519-sha512@openssh.com;      2 host key algorithm: ssh-ed25519;
+g16:       6 algorithm: diffie-hellman-group16-sha512;      6 host key algorithm: ssh-ed25519;
+old:       6 algorithm: diffie-hellman-group14-sha1;      6 host key algorithm: ssh-rsa;
+g1:       6 algorithm: diffie-hellman-group1-sha1;      6 host key algorithm: ssh-rsa;
+default:       7 algorithm: curve25519-sha256;      3 algorithm: sntrup761x25519-sha512@openssh.com;     10 host key algorithm: ssh-ed25519;
+cert:       4 algorithm: curve25519-sha256;      2 algorithm: sntrup761x25519-sha512@openssh.com;      6 host key algorithm: ssh-ed25519;

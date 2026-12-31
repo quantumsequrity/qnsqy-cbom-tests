@@ -1,0 +1,75 @@
+## sntrup-only (port 2201) before
+error: SSH connection failed: No common Kex algorithm - ours: ["mlkem768x25519-sha256", "curve25519-sha256", "curve25519-sha256@libssh.org", "diffie-hellman-group-exchange-sha256", "diffie-hellman-group18-sha512", "diffie-hellman-group17-sha512", "diffie-hellman-group16-sha512", "diffie-hellman-group15-sha512", "diffie-hellman-group14-sha256", "ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1", "diffie-hellman-group1-sha1"], theirs: []
+tunnel error: SSH connection failed: No common Kex algorithm - ours: ["mlkem768x25519-sha256", "curve25519-sha256", "curve25519-sha256@libssh.org", "diffie-hellman-group-exchange-sha256", "diffie-hellman-group18-sha512", "diffie-hellman-group17-sha512", "diffie-hellman-group16-sha512", "diffie-hellman-group15-sha512", "diffie-hellman-group14-sha256", "ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1", "diffie-hellman-group1-sha1"], theirs: []
+## sntrup-only (port 2201) after
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.57 s
+small: row from postgres
+## group16-only (port 2205) before
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.54 s
+small: row from postgres
+## group16-only (port 2205) after
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.58 s
+small: row from postgres
+## old-offer (port 2203) before
+  prompt HostKeyVerify Some("ssh-rsa"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.55 s
+small: row from postgres
+## old-offer (port 2203) after
+  prompt HostKeyVerify Some("ssh-rsa"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.56 s
+small: row from postgres
+## group1-only (port 2204) before
+  prompt HostKeyVerify Some("ssh-rsa"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.56 s
+small: row from postgres
+## group1-only (port 2204) after
+  prompt HostKeyVerify Some("ssh-rsa"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.57 s
+small: row from postgres
+## defaults (port 2202) before
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.54 s
+small: row from postgres
+## defaults (port 2202) after
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.57 s
+small: row from postgres
+## hostcert-beside-key (port 2206) before
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.54 s
+small: row from postgres
+## hostcert-beside-key (port 2206) after
+  prompt HostKeyVerify Some("ssh-ed25519"): accept
+  prompt WorkerUploadConsent Some("sha256"): accept
+connected; Ok([[Number(1), String("row from remote sqlite")]])
+  answer of about 10 MB: Ok((838, 8387435)) in 0.62 s
+small: row from postgres
+## hostcert-only (port 2207) before
+error: SSH connection failed: No common Key algorithm - ours: ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"], theirs: ["ssh-ed25519-cert-v01@openssh.com"]
+tunnel error: SSH connection failed: No common Key algorithm - ours: ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"], theirs: ["ssh-ed25519-cert-v01@openssh.com"]
+## hostcert-only (port 2207) after
+error: SSH connection failed: No common Key algorithm - ours: ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa", "ssh-mldsa44-ed25519", "ssh-mldsa87-p384"], theirs: ["ssh-ed25519-cert-v01@openssh.com"]
+tunnel error: SSH connection failed: No common Key algorithm - ours: ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256", "ssh-rsa", "ssh-mldsa44-ed25519", "ssh-mldsa87-p384"], theirs: ["ssh-ed25519-cert-v01@openssh.com"]

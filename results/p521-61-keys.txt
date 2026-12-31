@@ -1,0 +1,6 @@
+     18 after | scalar bytes 65 top bit clear | small: row from postgres
+     10 after | scalar bytes 65 top bit set | small: row from postgres
+     33 after | scalar bytes 66 top bit clear | small: row from postgres
+     18 before | scalar bytes 65 top bit clear | rejected by the server
+     10 before | scalar bytes 65 top bit set | small: row from postgres
+     33 before | scalar bytes 66 top bit clear | small: row from postgres

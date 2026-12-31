@@ -1,0 +1,6 @@
+curve25519 only, RekeyLimit 10M, run 1, before: big: Ok(Ok((250000, 256000000, 1.461809127)))
+curve25519 only, RekeyLimit 10M, run 1, after: big: Ok(Ok((250000, 256000000, 1.373677638)))
+curve25519 only, RekeyLimit 10M, run 2, before: big: Ok(Ok((250000, 256000000, 1.496442873)))
+curve25519 only, RekeyLimit 10M, run 2, after: big: Ok(Ok((250000, 256000000, 1.395905258)))
+curve25519 only, RekeyLimit 10M, run 3, before: big: Ok(Ok((250000, 256000000, 1.507637377)))
+curve25519 only, RekeyLimit 10M, run 3, after: big: Ok(Ok((250000, 256000000, 1.4571325019999999)))
