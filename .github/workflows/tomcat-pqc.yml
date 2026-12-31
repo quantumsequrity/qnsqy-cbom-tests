@@ -1,0 +1,41 @@
+# No secrets, nothing is uploaded.
+name: tomcat-pqc
+on:
+  push:
+    branches: [tomcat-pqc]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # tomcat:11.0.30-jre25-temurin-resolute: Java 25.0.5.1, Tomcat Native with the OpenSSL 3.5 of Ubuntu 26.04
+      NEW: docker.io/library/tomcat@sha256:3e17eed57dfdbadefbbbc1da872f9e282c61a4bd55b680e76261a83b76c95987
+      # controls: tomcat:11.0.30-jre21-temurin-resolute (Java 21.0.13.1) and tomcat:11.0.26-jre25-temurin-resolute (Java 25.0.4.1)
+      OLD: docker.io/library/tomcat@sha256:44967b235bf700293c841b545189e639fef088fcef399ffbf6d6c9d4c591932d docker.io/library/tomcat@sha256:ddaea52eacd35317fdc7294589bbffffdf2ba09a289271aebf185330f129dd6d
+      # debian:13-slim, OpenSSL and curl are added from Debian
+      BASE: docker.io/library/debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+      CLIENT: tomcat-pqc-client
+      ENGINE: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Images
+        run: |
+          set -eux
+          for i in $NEW $OLD $BASE; do docker pull -q "$i"; done
+          printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl curl ca-certificates\n' "$BASE" | docker build -q -t "$CLIENT" -
+      - name: Trial
+        run: |
+          set -euo pipefail
+          script=$(find "$GITHUB_WORKSPACE" -name tomcat-pqc.sh -print -quit)
+          [ -n "$script" ] || { echo "tomcat-pqc.sh is not in the repository"; exit 1; }
+          bash "$script" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured lines
+        if: always()
+        run: |
+          s=$(grep '^SUMMARY' "$RUNNER_TEMP/out.txt" | tail -1); echo "$s"
+          [ "$s" = "SUMMARY planned=27 measured=27 bad=0" ]
