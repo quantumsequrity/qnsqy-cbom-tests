@@ -1,0 +1,42 @@
+# A new K3s cluster with the CAs of the released and of the changed generate-custom-ca-certs.sh.
+name: new cluster
+on:
+  push:
+    branches: [k3s-ca-p384]
+permissions:
+  contents: read
+jobs:
+  new-cluster:
+    name: new cluster, ${{ matrix.script }} script
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { script: released, curve: P-256 }
+          - { script: changed, curve: P-384 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The script of K3s at e5d2c97f
+        run: |
+          mkdir -p "$RUNNER_TEMP/k3s/contrib/util" && cd "$RUNNER_TEMP/k3s"
+          for f in generate-custom-ca-certs.sh rotate-default-ca-certs.sh; do
+            curl -sSfL -o "contrib/util/$f" "https://raw.githubusercontent.com/k3s-io/k3s/e5d2c97f9f0038388ed808ede52df86a6d492595/contrib/util/$f"
+          done
+          if [ "${{ matrix.script }}" = changed ]; then git init -q . && git apply "$GITHUB_WORKSPACE/k3s.patch"; fi
+          sha256sum contrib/util/*
+      - name: New cluster, a pod, every certificate
+        run: |
+          mkdir -p "$RUNNER_TEMP/t/images"
+          docker pull -q busybox:1.37 && docker save busybox:1.37 -o "$RUNNER_TEMP/t/images/a.tar"
+          sudo T="$RUNNER_TEMP/t" bash trial/new.sh ${{ matrix.script }} "$RUNNER_TEMP/k3s/contrib/util/generate-custom-ca-certs.sh" 2>&1 | tee result.txt
+      - name: As the table says
+        run: |
+          grep -q '^script exit 0$' result.txt
+          grep -q '^node: .* Ready' result.txt
+          grep -q '^pod/first condition met$' result.txt
+          grep -q '^18 of 18 verified$' result.txt
+          test "$(sed -n '/the five CAs/,$p' result.txt | awk '$2 == "${{ matrix.curve }}" {n += $1} END {print n + 0}')" = 5
