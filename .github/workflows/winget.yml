@@ -86,7 +86,7 @@ jobs:
       - name: Uninstall
         shell: pwsh
         run: |
-          winget uninstall --manifest $env:FOLDER --disable-interactivity
+          winget uninstall --name qnsqy-cbom --exact --disable-interactivity
           if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
           $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
           if (Get-Command qnsqy-cbom -ErrorAction SilentlyContinue) { Write-Output "still there"; exit 1 }
