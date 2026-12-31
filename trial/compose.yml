@@ -1,0 +1,46 @@
+# authentik with its database, made new for one trial and thrown away after it.
+# The words in ${...} are random and come from the workflow, see README.md.
+name: trial
+services:
+  postgresql:
+    image: docker.io/library/postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    environment:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: ${DB_WORD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d authentik -U authentik"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+  redis:  # a session store for oauth2-proxy, authentik does not use it
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  server:
+    image: &image ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+    command: server
+    depends_on: &database
+      postgresql:
+        condition: service_healthy
+    environment: &settings
+      AUTHENTIK_POSTGRESQL__HOST: postgresql
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${DB_WORD:?}
+      AUTHENTIK_SECRET_KEY: ${KEY_WORD:?}
+      AUTHENTIK_WEB__BASE_URL: http://auth.test:9000
+      AUTHENTIK_BOOTSTRAP_EMAIL: akadmin@auth.test
+      AUTHENTIK_BOOTSTRAP_PASSWORD: ${ADMIN_WORD:?}
+      AUTHENTIK_BOOTSTRAP_TOKEN: ${API_WORD:?}
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    shm_size: 512mb
+    ports: ["127.0.0.1:9000:9000"]
+    networks:
+      default:
+        aliases: [auth.test]
+  worker:
+    image: *image
+    command: worker
+    depends_on: *database
+    environment: *settings
+    shm_size: 512mb

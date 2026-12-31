@@ -1,0 +1,74 @@
+name: authentik-mldsa
+on:
+  push:
+    branches: [authentik-mldsa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Source of oauth2-proxy pull request 3644
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oauth2-proxy/oauth2-proxy
+          ref: be2da4641188dae89805b1a87eccdd3a3daa408c
+          path: pull-3644
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.5
+          cache: false
+      - name: Build it
+        working-directory: pull-3644
+        run: |
+          set -eu
+          git log -1 --format='%H, %ad, %s'
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/oauth2-proxy/oauth2-proxy/v7/pkg/version.VERSION=pull-3644" -o "$RUNNER_TEMP/oauth2-proxy" .
+          go version -m "$RUNNER_TEMP/oauth2-proxy" | grep -E 'go-oidc|go-jose|: go'
+      - name: Random words for this run
+        run: |
+          set -eu
+          umask 077
+          for name in DB_WORD KEY_WORD ADMIN_WORD API_WORD OAUTH2_PROXY_CLIENT_SECRET; do
+            word=$(openssl rand -hex 32)
+            echo "::add-mask::$word"
+            echo "$name=$word" >> "$GITHUB_ENV"
+          done
+          word=$(openssl rand -hex 16)
+          echo "::add-mask::$word"
+          echo "OAUTH2_PROXY_COOKIE_SECRET=$word" >> "$GITHUB_ENV"
+      - name: Start authentik 2026.11.1
+        run: docker compose -f trial/compose.yml up -d --quiet-pull
+      - name: Trial
+        env:
+          O2P_BRANCH: ${{ runner.temp }}/oauth2-proxy
+        run: |
+          set -o pipefail
+          python3 trial/trial.py 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: Planned and measured cases
+        if: always()
+        run: |
+          set -eu
+          grep '^BAD\|^STOPPED\|^SUMMARY' "$RUNNER_TEMP/out.txt"
+          s=$(grep '^SUMMARY' "$RUNNER_TEMP/out.txt")
+          planned=$(echo "$s" | sed 's/.*planned=\([0-9]*\).*/\1/')
+          ok=$(grep -c '^ok ' "$RUNNER_TEMP/out.txt")
+          echo "planned $planned, lines that say ok: $ok"
+          [ "$planned" -eq "$ok" ]
+      - name: Images that ran
+        if: always()
+        run: docker image ls --digests --format '{{.Repository}} {{.Tag}} {{.Digest}} {{.ID}}'
+      - name: Warnings of authentik
+        if: failure()
+        run: |
+          docker compose -f trial/compose.yml ps
+          for name in server worker; do
+            echo "== $name"
+            docker compose -f trial/compose.yml logs --no-log-prefix --tail 400 $name | grep -E '"level": ?"(warning|error|critical)"|Traceback|Error' | tail -25 | cut -c1-600 || true
+          done
