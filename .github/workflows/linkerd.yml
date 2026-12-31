@@ -1,0 +1,60 @@
+name: linkerd-p384
+on: push
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      EDGE: edge-26.12.5
+      PR_HEAD: d8380961ddcee8549cd7cd2b467a3bfb14288bbd
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27'
+          cache: false
+      - name: Tools and files
+        run: |
+          set -eux
+          mkdir -p "$RUNNER_TEMP/t"; cd "$RUNNER_TEMP/t"
+          gh=https://github.com
+          curl -fsSL -o linkerd-edge $gh/linkerd/linkerd2/releases/download/$EDGE/linkerd2-cli-$EDGE-linux-amd64
+          curl -fsSL -o cmctl $gh/cert-manager/cmctl/releases/latest/download/cmctl_linux_amd64
+          curl -fsSL -o cm-old.yaml $gh/cert-manager/cert-manager/releases/download/v1.21.1/cert-manager.yaml
+          curl -fsSL -o cm-new.yaml $gh/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
+          curl -fsSL -o gateway.yaml $gh/kubernetes-sigs/gateway-api/releases/download/v1.4.1/standard-install.yaml
+          curl -fsSL -o doc.md https://raw.githubusercontent.com/linkerd/website/0d339124c311c40e4688b3386ba85098eee0cdb1/linkerd.io/content/2-edge/tasks/automatically-rotating-control-plane-tls-credentials.md
+          chmod +x linkerd-edge cmctl; sudo cp cmctl /usr/local/bin/
+          helm repo add jetstack https://charts.jetstack.io --force-update
+      - name: CLI of pull request 15888
+        run: |
+          set -eux
+          git init -q "$RUNNER_TEMP/l5d"; cd "$RUNNER_TEMP/l5d"
+          git fetch -q --depth 1 https://github.com/linkerd/linkerd2 "$PR_HEAD"; git checkout -q FETCH_HEAD
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/t/linkerd-pr" -tags prod -mod=readonly \
+            -ldflags "-s -w -X github.com/linkerd/linkerd2/pkg/version.Version=dev-pr15888" ./cli
+      - name: Cluster
+        run: kind create cluster --name l5d --wait 120s
+      - name: Trial
+        run: |
+          cd "$RUNNER_TEMP/t"
+          export L5D_EDGE=$PWD/linkerd-edge L5D_PR=$PWD/linkerd-pr DOC=$PWD/doc.md CM_OLD=$PWD/cm-old.yaml CM_NEW=$PWD/cm-new.yaml
+          export GATEWAY=$PWD/gateway.yaml TM_CHART="jetstack/trust-manager --version v0.23.0" APP_IMAGE=nginx:1.29.8 INSTALL_SET=
+          set -o pipefail
+          bash "$GITHUB_WORKSPACE/trial/linkerd-trial.sh" 2>&1 | tee out.txt
+      - name: Planned and measured cases
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/t"; grep -E '^(CASE|SUMMARY|STOPPED)' out.txt
+          s=$(grep '^SUMMARY' out.txt | tail -1); p=$(echo "$s" | sed 's/.*planned=\([0-9]*\).*/\1/'); m=$(echo "$s" | sed 's/.*measured=\([0-9]*\).*/\1/')
+          echo "planned $p, measured $m"; [ -n "$p" ] && [ "$p" = "$m" ]
+      - name: Images that ran
+        if: always()
+        run: kubectl get pods -A -o jsonpath='{range .items[*].status.containerStatuses[*]}{.image}{" "}{.imageID}{"\n"}{end}{range .items[*].status.initContainerStatuses[*]}{.image}{" "}{.imageID}{"\n"}{end}' | sort -u
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: output
+          path: ${{ runner.temp }}/t/out.txt
