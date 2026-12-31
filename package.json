@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The exact packages of the trial, see README.md",
+  "dependencies": {
+    "@noble/post-quantum": "0.8.0",
+    "playwright": "1.66.1"
+  }
+}
