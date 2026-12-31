@@ -1,0 +1,162 @@
+# nuclei-tls-templates.yml: do two new nuclei templates give the right answer with the TLS servers that people run?
+# https://github.com/projectdiscovery/nuclei-templates/pull/18923 at commit 377659b02f98a04cb0e9c54fb15b4e058a093e59
+# Every server is started by this workflow on GitHub's own machine and listens on 127.0.0.1. No other host is asked. No secrets are needed.
+name: nuclei-tls-templates
+on:
+  push:
+    branches: [nuclei-tls-templates]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  NUCLEI_VERSION: 3.11.1
+  PR: 377659b02f98a04cb0e9c54fb15b4e058a093e59
+defaults:
+  run:
+    shell: bash
+jobs:
+  linux:
+    name: ${{ matrix.group }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [openssl, go-java, others, gnutls-nss, built]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: nuclei from its release, checked against the published SHA-256, and the two templates of the pull request
+        run: |
+          curl -fsSL --retry 3 -o nuclei.zip "https://github.com/projectdiscovery/nuclei/releases/download/v$NUCLEI_VERSION/nuclei_${NUCLEI_VERSION}_linux_amd64.zip"
+          echo "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6  nuclei.zip" | sha256sum -c
+          unzip -q nuclei.zip nuclei && rm nuclei.zip && echo "NUCLEI=$PWD/nuclei" >> "$GITHUB_ENV"
+          mkdir templates && cd templates
+          raw=https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/$PR/javascript
+          curl -fsSL --retry 3 -O "$raw/enumeration/ssl/tls-deprecated-elliptic-curve.yaml" -O "$raw/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml"
+          printf '%s\n' "0145e3169ed1444143433cd8a7cdd6ba8fd7ef64eb36bb0716d9bc2d165ae8e8  tls-deprecated-elliptic-curve.yaml" "3b1c8f95539b8cde84e42366a5c2c3165010964296e5aa1919595c65b4cc49d2  tls-deprecated-dh-dsa.yaml" | sha256sum -c
+      - name: certificates, DH groups, our signed copy of the templates
+        run: |
+          echo "127.0.0.1 tls.example.test" | sudo tee -a /etc/hosts
+          openssl version
+          bash prepare.sh
+
+      - name: nginx 1.10.3 of Ubuntu 16.04
+        if: matrix.group == 'openssl'
+        run: |
+          docker build -q -t nginx-old - < images/nginx-old
+          docker run --rm nginx-old sh -c 'nginx -v; openssl version'
+          for i in nginx-1.1.1 nginx-3.0 nginx-3.5 apache; do n=$(jq -r ".\"$i\"" images.json); docker pull -q "$n"; docker run --rm "$n" sh -c 'nginx -V 2>&1 | head -n 3 || true; httpd -v 2>/dev/null; openssl version 2>/dev/null; dpkg -l | grep libssl | cut -c1-60'; done
+      - name: Go programs, Caddy
+        if: matrix.group == 'go-java'
+        run: |
+          "$GOROOT_1_26_X64/bin/go" version; "$GOROOT_1_26_X64/bin/go" build -o go1.26 servers/server.go
+          "$GOROOT_1_27_X64/bin/go" version; GOTOOLCHAIN=local "$GOROOT_1_27_X64/bin/go" build -o go1.27 servers/server.go
+          docker pull -q "$(jq -r .caddy images.json)"; docker run --rm "$(jq -r .caddy images.json)" caddy version
+          for h in "$JAVA_HOME_17_X64" "$JAVA_HOME_21_X64" "$JAVA_HOME_25_X64"; do "$h/bin/java" -version 2>&1 | head -n 1; done
+      - name: HAProxy with AWS-LC, Envoy with BoringSSL
+        if: matrix.group == 'others'
+        run: |
+          for i in haproxy envoy; do docker pull -q "$(jq -r .$i images.json)"; done
+          docker run --rm --entrypoint haproxy "$(jq -r .haproxy images.json)" -vv | grep -iE '^HAProxy version|SSL library'
+          docker run --rm --entrypoint envoy "$(jq -r .envoy images.json)" --version
+      - name: GnuTLS and NSS
+        if: matrix.group == 'gnutls-nss'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq gnutls-bin libnss3-tools > /dev/null
+          docker build -q -t gnutls-3.7 - < images/gnutls-3.7
+          docker run --rm gnutls-3.7 gnutls-serv --version | head -n 1; gnutls-serv --version | head -n 1; dpkg-query -W libnss3-tools
+          mkdir nssdb && certutil -N -d sql:nssdb --empty-password
+          for n in rsa p256 p384 dsa; do pk12util -i certs/$n.p12 -d sql:nssdb -W changeit -K ''; done
+          certutil -A -d sql:nssdb -n client -t TC,, -i certs/client.crt
+      - name: Mbed TLS, wolfSSL and rustls from their releases
+        if: matrix.group == 'built'
+        run: |
+          curl -fsSL --retry 3 --remote-name-all https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedtls-4.3.0.tar.bz2
+          printf '%s\n' "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b  mbedtls-3.6.8.tar.bz2" "1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18  mbedtls-4.3.0.tar.bz2" | sha256sum -c
+          for v in 3.6.8 4.3.0; do
+            tar xjf mbedtls-$v.tar.bz2
+            cmake -S mbedtls-$v -B build-$v -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=ON > build-$v.txt 2>&1 && ninja -C build-$v ssl_server2 >> build-$v.txt 2>&1 || { tail -n 30 build-$v.txt; exit 1; }
+            mkdir -p mbedtls-$v/bin && cp build-$v/programs/ssl/ssl_server2 mbedtls-$v/bin/
+          done
+          git clone -q --depth 1 -b v5.9.6-stable https://github.com/wolfSSL/wolfssl
+          [ "$(git -C wolfssl rev-parse HEAD)" = e45c9bb894c69176b7c1b8c45aa04fbe258a3370 ]
+          (cd wolfssl && ./autogen.sh && ./configure --enable-curve25519 --enable-ed25519 --disable-shared --enable-static --disable-crypttests && make -j4 examples/server/server) > build-wolfssl.txt 2>&1 || { tail -n 30 build-wolfssl.txt; exit 1; }
+          (cd servers/rustls && cargo build -q --release && cp target/release/server ../../rustls-server && cargo tree --depth 1)
+
+      - name: the cases of this job
+        run: python3 try.py ${{ matrix.group }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.group }}
+          path: results/*.json
+      - name: what the servers wrote
+        if: failure()
+        run: for f in log/*.txt; do echo "== $f"; tail -n 8 "$f" | cut -c1-300; done
+
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    env:
+      OPENSSL: C:\Program Files\OpenSSL\bin\openssl.exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: nuclei from its release, checked against the published SHA-256, and the two templates of the pull request
+        run: |
+          curl -fsSL --retry 3 -o nuclei.zip "https://github.com/projectdiscovery/nuclei/releases/download/v$NUCLEI_VERSION/nuclei_${NUCLEI_VERSION}_windows_amd64.zip"
+          echo "bb6cb9ff8939b753f6fcab06fd30a15f5bc61d8382a597871334c007a85ff9d2  nuclei.zip" | sha256sum -c
+          7z x -bd nuclei.zip nuclei.exe > /dev/null && rm nuclei.zip && echo "NUCLEI=$(cygpath -w "$PWD/nuclei.exe")" >> "$GITHUB_ENV"
+          mkdir templates && cd templates
+          raw=https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/$PR/javascript
+          curl -fsSL --retry 3 -O "$raw/enumeration/ssl/tls-deprecated-elliptic-curve.yaml" -O "$raw/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml"
+          printf '%s\n' "0145e3169ed1444143433cd8a7cdd6ba8fd7ef64eb36bb0716d9bc2d165ae8e8  tls-deprecated-elliptic-curve.yaml" "3b1c8f95539b8cde84e42366a5c2c3165010964296e5aa1919595c65b4cc49d2  tls-deprecated-dh-dsa.yaml" | sha256sum -c
+      - name: certificates in Windows' own store
+        shell: pwsh
+        run: |
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 tls.example.test"
+          New-Item -ItemType Directory certs | Out-Null
+          foreach ($c in @(@("rsa", "RSA", 2048), @("p256", "ECDSA_nistP256", 256), @("p384", "ECDSA_nistP384", 384))) {
+            $x = New-SelfSignedCertificate -DnsName tls.example.test -Subject "CN=tls.example.test, O=$($c[0])" -KeyAlgorithm $c[1] -KeyLength $c[2] -CertStoreLocation Cert:\LocalMachine\My
+            Set-Content -NoNewline "certs/$($c[0]).thumb" $x.Thumbprint
+          }
+          Get-ComputerInfo OsName, OsVersion, OsHardwareAbstractionLayer | Format-List
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
+          Get-TlsEccCurve; $PSVersionTable.PSVersion.ToString()
+      - name: our signed copy of the templates
+        run: |
+          export PATH="/c/Program Files/OpenSSL/bin:$PATH"; openssl version
+          bash prepare.sh
+      - name: the cases of this job
+        env:
+          PYTHONUTF8: 1
+          WINDOWS: ${{ matrix.os == 'windows-2022' && 'Windows Server 2022' || 'Windows Server 2025' }}
+          RESULT: ${{ matrix.os }}
+        run: python try.py windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: results/*.json
+      - name: what the servers wrote
+        if: failure()
+        run: for f in log/*.txt; do echo "== $f"; tail -n 8 "$f" | cut -c1-300; done
+
+  count:
+    needs: [linux, windows]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - name: all jobs together
+        run: python3 count.py 7 | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

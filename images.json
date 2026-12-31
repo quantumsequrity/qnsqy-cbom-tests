@@ -1,0 +1,11 @@
+{
+ "nginx-old": "nginx-old",
+ "nginx-1.1.1": "nginx:1.24.0-bullseye@sha256:f6daac2445b0ce70e64d77442ccf62839f3f1b4c24bf6746a857eff014e798c8",
+ "nginx-3.0": "nginx:1.26.3-bookworm@sha256:41b194461e4bae16f9b25d68b0976ed4735b89ca625c89aad88e1c1c3b7e8860",
+ "nginx-3.5": "nginx:1.30.9-trixie@sha256:3365b0811db5367912f2591c660ec6b4ec3795f3a9e02f675104d1bd25bbb652",
+ "apache": "httpd:2.4.72@sha256:1d8c9f08f254f0c26dd44956602919754ee47cc82290f6ab57ea8b89ee9490fc",
+ "haproxy": "haproxytech/haproxy-ubuntu:3.3@sha256:b81bd17c20d21037ebb6c111cf4a14b156ab8a7cdac6b829c88322805d4dd19d",
+ "envoy": "envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb",
+ "caddy": "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
+ "gnutls-3.7": "gnutls-3.7"
+}
