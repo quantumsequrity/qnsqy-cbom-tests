@@ -1,0 +1,27 @@
+# What a P-384 certificate authority costs in a handshake, with the Go version of k3s v1.37.4.
+name: cost of P-384
+on:
+  push:
+    branches: [k3s-ca-p384]
+permissions:
+  contents: read
+jobs:
+  cost:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        go: ['1.26.12', '1.27.5']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - run: go version && lscpu | grep -E 'Model name|Architecture'
+      - name: Mutual TLS, both sides on one processor
+        run: cd cost && go test -run '^$' -bench . -benchtime 2s -count 5 -cpu 1
+      - name: Single signatures
+        run: go test crypto/ecdsa -run '^$' -bench 'Sign|Verify' -benchtime 1s -cpu 1
