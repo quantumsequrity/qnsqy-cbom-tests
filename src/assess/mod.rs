@@ -19,6 +19,7 @@ pub mod classify;
 pub mod fips;
 pub mod policy;
 pub mod rules;
+pub mod transitions;
 
 use crate::knowledge::candidates::{self, Does, Standing};
 use crate::knowledge::tls_names::{self, SuiteName};
@@ -36,16 +37,11 @@ use crate::readers::x509::{BY_THE_SIGNATURE, NEWER_LIST_DUE, SELF_SIGNED_BY};
 use crate::readers::{code, containers, program, stored_password, tlsconf, tools};
 use alone::JudgedWith;
 use classify::{
-    deadline, hashes_that_end, quantum, replacement, standing, stated_use, weaknesses, Quantum,
-    Use, IR_8547,
+    deadline, hashes_that_end, hmac_key_ends, quantum, replacement, standing, stated_use,
+    weaknesses, Quantum, Use,
 };
 use std::collections::{BTreeMap, BTreeSet};
-
-/// 2030-12-31T23:59:59Z: after this, NIST IR 8547 deprecates the classical
-/// public-key algorithms it lists.
-const END_OF_2030: i64 = 1_924_991_999;
-/// 2035-12-31T23:59:59Z: after this, NIST IR 8547 disallows them.
-const END_OF_2035: i64 = 2_082_758_399;
+use transitions::{deprecated_today, NIST_TRANSITIONS, YEAR_OF_THE_TABLE};
 
 /// The lowest iteration count NIST SP 800-132 recommends for PBKDF2.
 const MIN_ITERATIONS: u64 = 1000;
@@ -189,15 +185,57 @@ fn quantum_finding(
     names.sort();
     names.dedup();
     let listed = join_names(&names);
-    let dates = vulnerable.iter().find_map(|(spec, _)| deadline(spec));
-    let date_text = |order: &str| match dates {
-        Some(d) => match (d.deprecated_after, d.disallowed_after) {
-            (Some(a), Some(b)) => {
-                format!(" NIST IR 8547: deprecated after {a}, disallowed after {b}.{order}")
+    // Of a name that is not read as a whole (`BLS signature on BLS12-381`) only
+    // the part EC stands: the curve is the one that the name has.
+    let own_name = asset.spec().map_or("", |_| asset.name.as_str());
+    let pairing = transitions::pairing_curve_in_a_name(own_name);
+    let x931 = transitions::names_ans_x931(own_name);
+    // The groups that stand beside the ECDHE or DHE of a cipher suite are
+    // those that it is agreed on: their dates are its dates.
+    let by_a_group = |spec: &AlgorithmSpec| {
+        transitions::is_open_exchange(spec)
+            && vulnerable.iter().any(|(other, how)| {
+                *how == Use::Confidentiality && transitions::is_group_for(other, spec)
+            })
+    };
+    let specs: Vec<AlgorithmSpec> = vulnerable
+        .iter()
+        .filter(|(spec, _)| !by_a_group(spec))
+        .map(|&&(spec, _)| match &pairing {
+            Some(curve)
+                if spec.family == Family::Ec
+                    && spec.curve.is_none()
+                    && spec.parameter_set.is_none()
+                    && spec.key_bits.is_none() =>
+            {
+                spec.clone().set(curve.as_str())
             }
-            _ => String::new(),
-        },
-        None => String::new(),
+            _ if x931 && spec.family == Family::Rsa => spec.clone().set(transitions::ANS_X931),
+            _ => spec.clone(),
+        })
+        .collect();
+    let said = transitions::said_of(&specs);
+    let dates = said.first;
+    let date_text = |order: &str| {
+        if said.source.is_empty() {
+            String::new()
+        } else {
+            format!("{}{order}", said.words)
+        }
+    };
+    let advice = |spec: &AlgorithmSpec, how: Use| {
+        let step = if said.leave_early { IN_BETWEEN } else { "" };
+        format!("{}{step}", replacement(spec, how))
+    };
+    // What NIST deprecates today goes before what it deprecates later: a
+    // signature, and a key that may sign or encrypt, one step up.
+    let first_to_go = vulnerable.iter().any(|(spec, how)| {
+        matches!(how, Use::Signature | Use::Unstated) && transitions::goes_first(spec)
+    });
+    let raised = |severity: Severity| match severity {
+        Severity::Low if first_to_go => Severity::Medium,
+        Severity::Medium if first_to_go => Severity::High,
+        other => other,
     };
     let confidentiality = vulnerable
         .iter()
@@ -238,12 +276,8 @@ fn quantum_finding(
                 join_names(&resting),
                 date_text(ORDER_KEYS)
             ),
-            replacement(spec, *how),
-            if dates.is_some() {
-                IR_8547_AND_ORDER
-            } else {
-                ""
-            },
+            &advice(spec, *how),
+            said.source,
             Some(327),
         )
     } else if let Some((spec, how)) = either {
@@ -265,19 +299,15 @@ fn quantum_finding(
                  computer exists.{}",
                 date_text(ORDER_BOTH)
             ),
-            replacement(spec, *how),
-            if dates.is_some() {
-                IR_8547_AND_ORDER
-            } else {
-                ""
-            },
+            &advice(spec, *how),
+            said.source,
             Some(327),
         )
     } else if let Some((spec, how)) = unstated {
         finding(
             asset,
             "quantum/public-key",
-            Severity::Medium,
+            raised(Severity::Medium),
             Category::QuantumDeadline,
             format!(
                 "Uses {listed}, which a large quantum computer breaks. What the key is used for \
@@ -285,12 +315,8 @@ fn quantum_finding(
                  decrypted later.{}",
                 date_text(ORDER_BOTH)
             ),
-            replacement(spec, *how),
-            if dates.is_some() {
-                IR_8547_AND_ORDER
-            } else {
-                ""
-            },
+            &advice(spec, *how),
+            said.source,
             Some(327),
         )
     } else {
@@ -298,7 +324,7 @@ fn quantum_finding(
         finding(
             asset,
             "quantum/signature",
-            signature_severity,
+            raised(signature_severity),
             Category::QuantumDeadline,
             format!(
                 "Signatures rest on {listed}, which a large quantum computer breaks. A \
@@ -306,12 +332,8 @@ fn quantum_finding(
                  governs.{}",
                 date_text(ORDER_SIGNATURES)
             ),
-            replacement(spec, *how),
-            if dates.is_some() {
-                IR_8547_AND_ORDER
-            } else {
-                ""
-            },
+            &advice(spec, *how),
+            said.source,
             Some(327),
         )
     };
@@ -421,7 +443,7 @@ fn other_links<'a>(
 /// The dates of Executive Order 14412, section 4(b), beside those of NIST:
 /// agencies "transition all HVAs and high impact systems to use PQC for key
 /// establishment by December 31, 2030" and "for digital signatures by December
-/// 31, 2031" (repeated in OMB M-26-15 and in NIST IR 8547, section 4). No file
+/// 31, 2031" (repeated in OMB M-26-15). No file
 /// says whether a system is one of these: the sentence names whom it is for.
 const ORDER_KEYS: &str = " For high value assets and high impact systems of US federal agencies, \
                           Executive Order 14412 sets 31 December 2030 (key establishment).";
@@ -431,8 +453,12 @@ const ORDER_SIGNATURES: &str = " For high value assets and high impact systems o
 const ORDER_BOTH: &str = " For high value assets and high impact systems of US federal agencies, \
                           Executive Order 14412 sets 31 December 2030 (key establishment) and 31 \
                           December 2031 (signatures).";
-const IR_8547_AND_ORDER: &str =
-    "NIST IR 8547, Tables 2 and 4; Executive Order 14412, section 4(b); OMB M-26-15";
+/// What to do in the meantime about a curve that is to be left first. The
+/// joint statement: "Where needed as an interim step, industry should migrate
+/// to algorithms that remain approved in NIST's revised cryptographic
+/// algorithm guidelines."
+const IN_BETWEEN: &str = " Where post-quantum algorithms are not possible yet, P-384 is the step \
+                          in between.";
 
 /// What is known of the algorithm that an asset itself names, where that is a
 /// post-quantum scheme that is no standard and the file gives no other reason
@@ -687,6 +713,13 @@ fn weakness_findings(asset: &Asset, spec: &AlgorithmSpec, role: &str, out: &mut 
     for hash in hashes_that_end(spec) {
         hash_end_finding(asset, &spec.name(), hash, role, out);
     }
+    if let Some(bits) = spec
+        .key_bits
+        .map(u64::from)
+        .filter(|bits| hmac_key_ends(spec, *bits))
+    {
+        out.push(hmac_key_end_finding(asset, &spec.name(), bits, role));
+    }
 }
 
 /// Whether RSA in this entry is the key exchange of a TLS cipher suite. The
@@ -763,15 +796,16 @@ const MAX_NAMED: usize = 8;
 fn hash_end_finding(asset: &Asset, name: &str, hash: HashAlg, role: &str, out: &mut Vec<Finding>) {
     let (why, source, cwe) = if hash == HashAlg::Sha1 {
         (
-            "NIST has deprecated SHA-1 for every use that is left, and disallows it in validated \
-             modules after 2030.",
-            "NIST IR 8547, page 18, note 4",
+            "NIST deprecates SHA-1 outside signatures for new protection, and disallows it there \
+             after 2030.",
+            NIST_TRANSITIONS,
             Some(328),
         )
     } else {
         (
-            "NIST disallows hash functions with 112 bits of security in 2030.",
-            "NIST IR 8547, page 18, section 4.1.3 and Table 8",
+            "NIST deprecates hash functions with 112 bits of security for new protection, and \
+             disallows them there after 2030.",
+            NIST_TRANSITIONS,
             None,
         )
     };
@@ -814,10 +848,37 @@ fn hash_end_finding(asset: &Asset, name: &str, hash: HashAlg, role: &str, out: &
         cwe,
     );
     found.deadline = Some(Deadline {
-        deprecated_after: None,
+        deprecated_after: Some(YEAR_OF_THE_TABLE),
         disallowed_after: Some(2030),
     });
     out.push(found);
+}
+
+/// The end that NIST has set for a key of an HMAC below 128 bits.
+fn hmac_key_end_finding(asset: &Asset, name: &str, bits: u64, role: &str) -> Finding {
+    let before = if role.is_empty() {
+        String::new()
+    } else {
+        format!("{role}: ")
+    };
+    let mut found = finding(
+        asset,
+        HASH_FUNCTION_ENDS,
+        Severity::Low,
+        Category::Lifecycle,
+        format!(
+            "{before}{name} runs with a key of {bits} bits. NIST accepts an HMAC key below 128 \
+             bits until the end of 2030, and disallows it for new protection after that."
+        ),
+        "Use a random key of at least 128 bits before then.",
+        NIST_TRANSITIONS,
+        Some(326),
+    );
+    found.deadline = Some(Deadline {
+        deprecated_after: None,
+        disallowed_after: Some(2030),
+    });
+    found
 }
 
 /// Why an asset was not identified or not read.
@@ -1455,6 +1516,12 @@ fn material_findings(
                 }
                 if !unread {
                     out.extend(short_secret_key(asset, material.size_bits, own));
+                    // Where the entry of the HMAC has no size, the key has.
+                    if let (Some(spec), Some(bits)) = (own, material.size_bits) {
+                        if spec.key_bits.is_none() && hmac_key_ends(spec, bits) {
+                            out.push(hmac_key_end_finding(asset, &spec.name(), bits, ""));
+                        }
+                    }
                 }
                 return;
             }
@@ -1951,8 +2018,32 @@ fn subgroup_finding(asset: &Asset, spec: &AlgorithmSpec) -> Option<Finding> {
         .get(crate::knowledge::strength::SUBGROUP_BITS)?
         .parse()
         .ok()?;
-    if order >= 224 || spec.key_bits? < 2048 {
+    let modulus = spec.key_bits?;
+    if modulus < 2048 {
         return None;
+    }
+    if order >= 224 {
+        // With a safe prime, q is half of p. One of the groups 22 to 24 is
+        // named, and has the finding by its name.
+        let named = spec.parameter_set.is_some();
+        return (spec.family == Family::Dh && order < modulus - 1 && !named).then(|| {
+            finding(
+                asset,
+                classify::GROUP_WITH_A_SUBGROUP,
+                Severity::High,
+                Category::WeakToday,
+                format!(
+                    "{} works in a subgroup whose order q has {order} bits: the group is no \
+                     safe-prime group.",
+                    spec.name()
+                ),
+                "Use a safe-prime group such as modp3072 or ffdhe3072, or the curve P-384; do not \
+                 wait for the post-quantum move.",
+                "NIST, Cryptographic Algorithm Transitions, 30 December 2026: finite-field DH with \
+                 FIPS 186-type parameters is disallowed",
+                Some(326),
+            )
+        });
     }
     let source = if spec.family == Family::Dsa {
         "NIST SP 800-131A Rev. 2, Table 2: at least 2048 bits for p and 224 bits for q"
@@ -2206,12 +2297,17 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
             }
         }
     }
-    // The years of NIST IR 8547 hold for the algorithms its tables list.
-    // A certificate that rests on another quantum-vulnerable algorithm
-    // (DSA) gets its quantum finding, and no date that NIST did not set.
-    let quantum_vulnerable = uses
+    // Each algorithm of the certificate with the dates that NIST gives it. DSA
+    // has none. One whose curve or size was not read has those that hold in
+    // every case.
+    let dated: Vec<(Deadline, bool, String)> = uses
         .iter()
-        .any(|(s, _)| quantum(s) == Quantum::Vulnerable && deadline(s).is_some());
+        .filter_map(|(spec, _)| {
+            let known = deadline(spec);
+            let dates = known.or_else(|| transitions::at_the_latest(spec))?;
+            Some((dates, known.is_none(), spec.name()))
+        })
+        .collect();
     out.extend(quantum_finding_of_known(
         asset,
         &uses,
@@ -2268,43 +2364,81 @@ fn certificate_findings(inv: &Inventory, asset: &Asset, out: &mut Vec<Finding>) 
         .properties
         .get("x509.notAfterUnix")
         .and_then(|v| v.parse::<i64>().ok());
-    if let (true, Some(end), false) = (
-        quantum_vulnerable,
-        not_after,
-        never || state == Some(CertState::Deactivated),
-    ) {
-        let until = cert.not_after.as_deref().unwrap_or("");
-        if end > END_OF_2035 {
-            out.push(finding(
-                asset,
-                "lifecycle/valid-past-disallow-date",
-                Severity::Medium,
-                Category::Lifecycle,
-                format!(
-                    "The certificate is valid until {until}, past the year after which \
-                     NIST IR 8547 disallows its algorithm (2035)."
-                ),
-                "Plan its replacement with a post-quantum certificate well before 2035. Trust \
-                 anchors and long-lived signing keys come first.",
-                IR_8547,
-                None,
-            ));
-        } else if end > END_OF_2030 {
-            out.push(finding(
-                asset,
-                "lifecycle/valid-past-deprecation-date",
-                Severity::Low,
-                Category::Lifecycle,
-                format!(
-                    "The certificate is valid until {until}, past the year after which \
-                     NIST IR 8547 deprecates its algorithm (2030)."
-                ),
-                "Plan its replacement with a post-quantum certificate.",
-                IR_8547,
-                None,
-            ));
-        }
+    if let (Some(end), false) = (not_after, never || state == Some(CertState::Deactivated)) {
+        let until = cert.not_after.as_deref().unwrap_or("an unread date");
+        out.extend(past_a_date(asset, &dated, end, until));
     }
+}
+
+/// The last second of a year, in UTC. The years are those of the table.
+fn end_of_year(year: u16) -> i64 {
+    let before = i64::from(year);
+    // The days from 1970 to the end of the year.
+    let days =
+        (before - 1969) * 365 + (before / 4 - 492) - (before / 100 - 19) + (before / 400 - 4);
+    days * 86_400 - 1
+}
+
+/// The finding for a certificate that is valid past a year of one of its
+/// algorithms: the year after which NIST disallows it, else the one after
+/// which NIST deprecates it. The algorithm that ends first is named.
+fn past_a_date(
+    asset: &Asset,
+    dated: &[(Deadline, bool, String)],
+    end: i64,
+    until: &str,
+) -> Option<Finding> {
+    let first = |year_of: fn(&Deadline) -> Option<u16>| {
+        dated
+            .iter()
+            .filter_map(|(dates, open, name)| Some((year_of(dates)?, *open, name)))
+            .min()
+            .filter(|(year, ..)| end > end_of_year(*year))
+            .map(|(year, open, name)| {
+                (
+                    year,
+                    format!("{name}{}", if open { " in every case" } else { "" }),
+                )
+            })
+    };
+    if let Some((year, name)) = first(|dates| dates.disallowed_after) {
+        return Some(finding(
+            asset,
+            "lifecycle/valid-past-disallow-date",
+            Severity::Medium,
+            Category::Lifecycle,
+            format!(
+                "The certificate is valid until {until}, past the year after which NIST disallows \
+                 {name} ({year}{}).",
+                if year == transitions::YEAR_OF_THE_GENERAL_END {
+                    ", planned"
+                } else {
+                    ""
+                }
+            ),
+            &format!(
+                "Plan its replacement with a post-quantum certificate well before the end of \
+                 {year}. Trust anchors and long-lived signing keys come first."
+            ),
+            NIST_TRANSITIONS,
+            None,
+        ));
+    }
+    // What is deprecated today is said with the algorithm.
+    let (year, name) = first(|dates| dates.deprecated_after.filter(|_| !deprecated_today(dates)))?;
+    Some(finding(
+        asset,
+        "lifecycle/valid-past-deprecation-date",
+        Severity::Low,
+        Category::Lifecycle,
+        format!(
+            "The certificate is valid until {until}, past the year after which NIST deprecates \
+             {name} ({year})."
+        ),
+        "Plan its replacement with a post-quantum certificate.",
+        NIST_TRANSITIONS,
+        None,
+    ))
 }
 
 /// Whether a certificate ends before it begins.
@@ -2520,7 +2654,7 @@ fn in_source_code(inv: &Inventory, out: &mut Vec<Finding>) {
             let (advice, source) = if in_key_exchanges(asset) == Some(true) {
                 (
                     "Use a key exchange with SHA-256 or stronger, such as mlkem768x25519-sha256 or \
-                     curve25519-sha256. Where an old device knows no other, list the one with \
+                     ecdh-sha2-nistp384. Where an old device knows no other, list the one with \
                      SHA-1 last.",
                     "RFC 9142, section 1.1: SHA-1 is no longer strong enough for SSH",
                 )
@@ -3836,6 +3970,8 @@ fn protocol_defaults(
 }
 
 #[cfg(test)]
+mod nist_table_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{
@@ -3965,12 +4101,14 @@ mod tests {
                 .map(|finding| (finding.message.clone(), finding.source))
                 .unwrap()
         };
-        const NIST: &str = "NIST IR 8547: deprecated after 2030, disallowed after 2035.";
+        const SHORT_CURVE: &str = "NIST: deprecated since 30 December 2026, disallowed after 2027.";
+        const RSA: &str = "NIST: deprecated after 2028, disallowed after 2032 (planned).";
         const KEYS: &str = "31 December 2030 (key establishment)";
         const SIGNATURES: &str = "31 December 2031 (signatures)";
-        for (spec, keys, signatures) in [
+        for (spec, nist, keys, signatures) in [
             (
                 AlgorithmSpec::new(Family::Ecdh).on(Curve::P256).ephemeral(),
+                SHORT_CURVE,
                 true,
                 false,
             ),
@@ -3978,13 +4116,14 @@ mod tests {
                 AlgorithmSpec::new(Family::Ecdsa)
                     .on(Curve::P256)
                     .with_digest(HashAlg::Sha256),
+                SHORT_CURVE,
                 false,
                 true,
             ),
-            (AlgorithmSpec::new(Family::Rsa).bits(2048), true, true),
+            (AlgorithmSpec::new(Family::Rsa).bits(2048), RSA, true, true),
         ] {
             let (text, source) = message(spec);
-            assert!(text.contains(NIST), "{text}");
+            assert!(text.contains(nist), "{text}");
             assert_eq!(text.contains(KEYS), keys, "{text}");
             assert_eq!(text.contains(SIGNATURES), signatures, "{text}");
             assert!(text.contains("US federal agencies"), "{text}");
@@ -4047,27 +4186,39 @@ mod tests {
         };
         let with = |family, hash| AlgorithmSpec::new(family).with_digest(hash);
         let signature = |hash| with(Family::Rsa, hash).scheme(RsaScheme::Pkcs1v15Signature);
-        for (spec, name, source) in [
-            (with(Family::Hmac, HashAlg::Sha1), "HMAC-SHA-1", "note 4"),
-            (with(Family::Hkdf, HashAlg::Sha1), "HKDF-SHA-1", "note 4"),
+        for (spec, name, why) in [
+            (
+                with(Family::Hmac, HashAlg::Sha1),
+                "HMAC-SHA-1",
+                "SHA-1 outside signatures",
+            ),
+            (
+                with(Family::Hkdf, HashAlg::Sha1),
+                "HKDF-SHA-1",
+                "SHA-1 outside signatures",
+            ),
             (
                 with(Family::Pbkdf2, HashAlg::Sha1),
                 "PBKDF2-SHA-1",
-                "note 4",
+                "SHA-1 outside signatures",
             ),
-            (HashAlg::Sha1.spec(), "SHA-1", "note 4"),
-            (HashAlg::Sha224.spec(), "SHA-224", "Table 8"),
-            (HashAlg::Sha512_224.spec(), "SHA-512/224", "Table 8"),
-            (HashAlg::Sha3_224.spec(), "SHA3-224", "Table 8"),
+            (HashAlg::Sha1.spec(), "SHA-1", "SHA-1 outside signatures"),
+            (HashAlg::Sha224.spec(), "SHA-224", "112 bits of security"),
+            (
+                HashAlg::Sha512_224.spec(),
+                "SHA-512/224",
+                "112 bits of security",
+            ),
+            (HashAlg::Sha3_224.spec(), "SHA3-224", "112 bits of security"),
             (
                 with(Family::Hmac, HashAlg::Sha224),
                 "HMAC-SHA-224",
-                "Table 8",
+                "112 bits of security",
             ),
             (
                 signature(HashAlg::Sha224),
                 "RSA-PKCS1-1.5-SHA-224",
-                "Table 8",
+                "112 bits of security",
             ),
         ] {
             let found = ends(spec);
@@ -4079,17 +4230,17 @@ mod tests {
                 one.message
             );
             assert!(one.message.contains("2030"), "{}", one.message);
-            assert!(
-                one.source.contains("NIST IR 8547, page 18"),
-                "{}",
-                one.source
-            );
-            assert!(one.source.contains(source), "{name}: {}", one.source);
+            assert_eq!(one.source, NIST_TRANSITIONS);
+            assert!(one.message.contains(why), "{name}: {}", one.message);
             assert_eq!(
                 (one.severity, one.category),
                 (Severity::Low, Category::Lifecycle)
             );
-            assert_eq!(one.deadline.unwrap().disallowed_after, Some(2030));
+            let years = one.deadline.unwrap();
+            assert_eq!(
+                (years.deprecated_after, years.disallowed_after),
+                (Some(2026), Some(2030))
+            );
         }
         for spec in [
             // A signature over SHA-1 is weak today, and said to be so.
@@ -4333,10 +4484,10 @@ mod tests {
             .iter()
             .find(|f| f.rule == "quantum/public-key")
             .unwrap();
-        assert_eq!(q.deadline.unwrap().disallowed_after, Some(2035));
+        assert_eq!(q.deadline.unwrap().disallowed_after, Some(2032));
         assert!(q.message.contains("RSA-2048"));
-        assert!(q.message.contains("2035"));
-        assert_eq!(q.source, IR_8547_AND_ORDER);
+        assert!(q.message.contains("2032"));
+        assert_eq!(q.source, transitions::NIST_AND_ORDER);
     }
 
     #[test]
@@ -4430,6 +4581,66 @@ mod tests {
             ));
             let said = rules(&inventory(found)).contains(&classify::RSA_ENCRYPTION_PADDING);
             assert_eq!(said, wanted, "{kind:?} {role}");
+        }
+    }
+
+    #[test]
+    fn a_cipher_suite_beside_named_groups_has_their_dates_and_no_sentence_of_its_own() {
+        let dates_of = |names: &[&str]| -> String {
+            let mut found = Found::new();
+            let mut protocol = crate::model::ProtocolAsset::new(ProtocolType::Tls, None);
+            for name in names {
+                let spec = crate::knowledge::names::parse(name).unwrap();
+                let reference =
+                    keys::emit_algorithm(&mut found, &spec, Basis::Read, &occ(), &[], None);
+                protocol.related.push(Related::new("algorithm", &reference));
+            }
+            found.add(Asset::new(
+                "crypto/protocol/x".to_string(),
+                "settings".to_string(),
+                AssetKind::Protocol(Box::new(protocol)),
+                Basis::Read,
+                occ(),
+            ));
+            let inv = inventory(found);
+            let mut messages = inv
+                .findings
+                .iter()
+                .filter(|f| f.rule == "quantum/harvest-now-decrypt-later")
+                .map(|f| f.message.clone());
+            let message = messages.next().unwrap();
+            let (rest, said) = message.split_once("computer exists.").unwrap();
+            for name in names {
+                assert!(rest.contains(name), "{name}: {rest}");
+            }
+            said.split(" For high value").next().unwrap().to_string()
+        };
+        let x25519 = " NSA, CISA, NIST and others ask to leave x25519 on an accelerated \
+                      timeline, as every curve over a prime field other than P-384 and P-521.";
+        assert_eq!(dates_of(&["ECDHE", "x25519"]), x25519);
+        let short = " NIST: deprecated since 30 December 2026, disallowed after 2027.";
+        assert_eq!(dates_of(&["ECDHE", "ECDH-P-256"]), short);
+        let later = " NIST: deprecated after 2028, disallowed after 2032 (planned).";
+        assert_eq!(dates_of(&["ECDH-P-384", "ECDHE"]), later);
+        assert_eq!(dates_of(&["FFDHE", "FFDHE-ffdhe3072"]), later);
+        // Where no group for it was read, both cases are said.
+        for (names, what) in [
+            (&["ECDHE"] as &[&str], "the size of the curve was not read"),
+            (&["ECDH"], "the size of the curve was not read"),
+            (
+                &["ECDHE", "FFDHE-ffdhe3072"],
+                "ECDHE by the curve, which was not read",
+            ),
+            (&["FFDHE"], "the group was not read"),
+            (&["FFDHE", "x25519"], "the group was not read"),
+            // A suite with a key of its own is not agreed on these groups.
+            (
+                &["ECDH", "ECDH-P-384"],
+                "ECDH by the curve, which was not read",
+            ),
+        ] {
+            let said = dates_of(names);
+            assert!(said.contains(what), "{names:?}: {said}");
         }
     }
 
@@ -4796,14 +5007,15 @@ mod tests {
     }
 
     #[test]
-    fn a_certificate_valid_past_2035_is_flagged_and_a_post_quantum_one_is_not() {
+    fn a_certificate_valid_past_the_year_of_its_algorithm_is_flagged_and_a_post_quantum_one_is_not()
+    {
         let mut found = Found::new();
         certificate(
             &mut found,
             AlgorithmSpec::new(Family::Ecdsa).on(Curve::P384),
             AlgorithmSpec::new(Family::Ecdsa).with_digest(HashAlg::Sha384),
             false,
-            END_OF_2035 + 86_400,
+            end_of_year(2035) + 86_400,
             CertState::Active,
         );
         let inv = inventory(found);
@@ -4818,7 +5030,7 @@ mod tests {
             AlgorithmSpec::new(Family::Ecdsa).on(Curve::P384),
             AlgorithmSpec::new(Family::Ecdsa).with_digest(HashAlg::Sha384),
             false,
-            END_OF_2030 + 86_400,
+            end_of_year(2030) + 86_400,
             CertState::Active,
         );
         assert_eq!(
@@ -4832,10 +5044,242 @@ mod tests {
             AlgorithmSpec::new(Family::MlDsa).set("ML-DSA-65"),
             AlgorithmSpec::new(Family::MlDsa).set("ML-DSA-65"),
             false,
-            END_OF_2035 + 86_400,
+            end_of_year(2035) + 86_400,
             CertState::Active,
         );
         assert_eq!(rules(&inventory(found)), vec!["quantum/post-quantum"]);
+    }
+
+    #[test]
+    fn a_certificate_is_compared_with_the_year_of_its_own_algorithm() {
+        // The ends of years, as `date -u -d 2027-12-31T23:59:59Z +%s` has them.
+        for (year, second) in [
+            (2027, 1_830_297_599),
+            (2028, 1_861_919_999),
+            (2030, 1_924_991_999),
+            (2032, 1_988_150_399),
+            (2035, 2_082_758_399),
+        ] {
+            assert_eq!(end_of_year(year), second);
+        }
+        let ecdsa = |curve| AlgorithmSpec::new(Family::Ecdsa).on(curve);
+        let rsa = || AlgorithmSpec::new(Family::Rsa).bits(2048);
+        let binary = || AlgorithmSpec::new(Family::Ecdsa).set("sect409k1");
+        let of = |key: AlgorithmSpec, signature: AlgorithmSpec, end: i64, state| {
+            let mut found = Found::new();
+            let signature = signature.with_digest(HashAlg::Sha384);
+            certificate(&mut found, key, signature, false, end, state);
+            let said = inventory(found).findings;
+            let mut past = said
+                .into_iter()
+                .filter(|one| one.rule.starts_with("lifecycle/valid-past-"));
+            let one = past.next().map(|one| (one.rule, one.severity, one.message));
+            assert!(past.next().is_none());
+            one
+        };
+        let (disallowed, deprecated) = (
+            "lifecycle/valid-past-disallow-date",
+            "lifecycle/valid-past-deprecation-date",
+        );
+        for (key, signature, end, rule, words) in [
+            // P-256 to 2029 is past 2027, and to the end of 2027 it is not.
+            (
+                ecdsa(Curve::P256),
+                ecdsa(Curve::P256),
+                end_of_year(2029),
+                Some(disallowed),
+                "NIST disallows ECDSA-P-256",
+            ),
+            (
+                ecdsa(Curve::P256),
+                ecdsa(Curve::P256),
+                end_of_year(2027),
+                None,
+                "",
+            ),
+            (
+                ecdsa(Curve::P256),
+                ecdsa(Curve::P256),
+                end_of_year(2027) + 1,
+                Some(disallowed),
+                "(2027)",
+            ),
+            (rsa(), rsa(), end_of_year(2028), None, ""),
+            (
+                rsa(),
+                rsa(),
+                end_of_year(2028) + 1,
+                Some(deprecated),
+                "NIST deprecates RSA-2048 (2028)",
+            ),
+            (
+                rsa(),
+                rsa(),
+                end_of_year(2032) + 1,
+                Some(disallowed),
+                "(2032, planned)",
+            ),
+            // The size of the issuer's key was not read: past 2032 in every
+            // case.
+            (
+                AlgorithmSpec::new(Family::MlDsa).set("ML-DSA-65"),
+                AlgorithmSpec::new(Family::Rsa),
+                end_of_year(2100),
+                Some(disallowed),
+                "in every case (2032, planned)",
+            ),
+            (
+                AlgorithmSpec::new(Family::MlDsa).set("ML-DSA-65"),
+                AlgorithmSpec::new(Family::Ecdsa),
+                end_of_year(2028),
+                None,
+                "",
+            ),
+            // The issuer signs with the curve.
+            (
+                rsa(),
+                ecdsa(Curve::P256),
+                end_of_year(2029),
+                Some(disallowed),
+                "NIST disallows ECDSA-P-256",
+            ),
+            // Deprecated today: only the first of the two rules.
+            (binary(), binary(), end_of_year(2030), None, ""),
+            (
+                binary(),
+                binary(),
+                end_of_year(2033),
+                Some(disallowed),
+                "sect409k1",
+            ),
+        ] {
+            let name = key.name();
+            let found = of(key.clone(), signature.clone(), end, CertState::Active);
+            assert_eq!(found.as_ref().map(|one| one.0), rule, "{name} {end}");
+            if let Some((rule, severity, message)) = found {
+                let expected = if rule == disallowed {
+                    Severity::Medium
+                } else {
+                    Severity::Low
+                };
+                assert_eq!(severity, expected);
+                assert!(message.contains(words), "{message}");
+            }
+            // One that has expired is said to be expired.
+            assert_eq!(of(key, signature, end, CertState::Deactivated), None);
+        }
+    }
+
+    /// What NIST deprecates today does not look like RSA, in the severity and
+    /// in the advice.
+    #[test]
+    fn a_curve_that_is_deprecated_today_is_one_step_more_severe() {
+        let of = |spec: &AlgorithmSpec| {
+            let mut found = Found::new();
+            found.add(Asset::algorithm(spec.clone(), Basis::Read, occ()));
+            let said = inventory(found).findings;
+            let one = said
+                .iter()
+                .find(|f| f.rule.starts_with("quantum/"))
+                .unwrap();
+            (
+                one.rule,
+                one.severity,
+                one.advice.contains("P-384 is the step in between"),
+            )
+        };
+        let read = |name: &str| crate::knowledge::names::parse(name).unwrap();
+        for (name, rule, severity, step) in [
+            ("ECDSA-P-256", "quantum/signature", Severity::High, true),
+            ("Ed25519", "quantum/signature", Severity::High, true),
+            ("ECDSA-sect409k1", "quantum/signature", Severity::High, true),
+            ("EC-P-256", "quantum/public-key", Severity::High, true),
+            ("ECDSA-P-384", "quantum/signature", Severity::Medium, false),
+            ("ECDSA", "quantum/signature", Severity::Medium, false),
+            ("Ed448", "quantum/signature", Severity::Medium, true),
+            ("RSA-3072", "quantum/public-key", Severity::Medium, false),
+        ] {
+            assert_eq!(of(&read(name)), (rule, severity, step), "{name}");
+        }
+        for (name, step) in [
+            ("ECDH-P-256", true),
+            ("X25519", true),
+            ("ECDH-P-384", false),
+        ] {
+            let expected = ("quantum/harvest-now-decrypt-later", Severity::High, step);
+            assert_eq!(of(&read(name)), expected, "{name}");
+        }
+        let hybrid = of(&read("X25519MLKEM768"));
+        assert_eq!(hybrid, ("quantum/post-quantum", Severity::Info, false));
+    }
+
+    /// DSA, the groups 22 to 24 and curves for pairings: one finding each of
+    /// severity high, with the joint statement.
+    #[test]
+    fn what_should_be_mitigated_immediately_is_high() {
+        let weak = |spec: AlgorithmSpec| -> Vec<(&'static str, Severity, bool)> {
+            let mut found = Found::new();
+            found.add(Asset::algorithm(spec, Basis::Read, occ()));
+            inventory(found)
+                .findings
+                .iter()
+                .filter(|f| f.category == Category::WeakToday)
+                .map(|f| {
+                    (
+                        f.rule,
+                        f.severity,
+                        f.source.contains("mitigate immediately"),
+                    )
+                })
+                .collect()
+        };
+        let read = |name: &str| crate::knowledge::names::parse(name).unwrap();
+        for (spec, rule) in [
+            (read("DSA-2048"), "weak/dsa"),
+            (read("FFDHE-modp1024s160"), "weak/key-size"),
+            (read("FFDHE-modp2048s224"), "weak/dh-group"),
+            (read("FFDH-modp2048s256"), "weak/dh-group"),
+            (read("EC-BLS12-381"), "weak/curve"),
+            (AlgorithmSpec::unknown("BLS12-377"), "weak/curve"),
+            (AlgorithmSpec::unknown("bn256"), "weak/curve"),
+        ] {
+            let name = spec.name();
+            assert_eq!(weak(spec), [(rule, Severity::High, true)], "{name}");
+        }
+        for name in ["FFDHE-modp2048", "FFDHE-ffdhe2048", "FFDH-2048", "EC-P-256"] {
+            assert_eq!(weak(read(name)), [], "{name}");
+        }
+        assert_eq!(
+            weak(read("FFDHE-modp1024")),
+            [("weak/key-size", Severity::High, false)]
+        );
+        // Parameters whose order q was read, and is not half of p.
+        for (order, rules) in [
+            ("2047", vec![]),
+            ("256", vec![("weak/dh-group", Severity::High, false)]),
+            ("160", vec![("weak/key-size", Severity::High, false)]),
+        ] {
+            let mut found = Found::new();
+            let asset = Asset::algorithm(read("FFDH-2048"), Basis::Read, occ())
+                .with(crate::knowledge::strength::SUBGROUP_BITS, order);
+            let verdict = fips::status_of_entry(&asset, &read("FFDH-2048")).approval;
+            let not = order != "2047";
+            assert_eq!(verdict == fips::Approval::NotApproved, not, "{order}");
+            found.add(asset);
+            let said: Vec<_> = inventory(found)
+                .findings
+                .iter()
+                .filter(|f| f.category == Category::WeakToday)
+                .map(|f| {
+                    (
+                        f.rule,
+                        f.severity,
+                        f.source.contains("mitigate immediately"),
+                    )
+                })
+                .collect();
+            assert_eq!(said, rules, "{order}");
+        }
     }
 
     /// One DER element.
@@ -4930,9 +5374,8 @@ mod tests {
     }
 
     #[test]
-    fn a_dsa_or_elgamal_certificate_past_2035_gets_no_date_nist_did_not_set() {
-        // NIST IR 8547 gives years for the algorithms its tables list; DSA
-        // and ElGamal are not among them.
+    fn a_dsa_or_elgamal_certificate_gets_no_date_nist_did_not_set() {
+        // DSA is disallowed today, and the table of NIST has no ElGamal.
         let dsa_signature = AlgorithmSpec::new(Family::Dsa).with_digest(HashAlg::Sha256);
         for (key, confidentiality) in [
             (AlgorithmSpec::new(Family::Dsa).bits(2048), false),
@@ -4944,7 +5387,7 @@ mod tests {
                 key.clone(),
                 dsa_signature.clone(),
                 confidentiality,
-                END_OF_2035 + 86_400,
+                end_of_year(2035) + 86_400,
                 CertState::Active,
             );
             let found = rules(&inventory(found));

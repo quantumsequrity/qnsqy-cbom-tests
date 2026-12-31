@@ -27,6 +27,8 @@ git add cbom.baseline.json
 
 With `--baseline cbom.baseline.json --fail-on high` the scan ends with 1 only for a **new** finding of that severity. Write the file again when you have repaired something, or when you accept a finding: the change in the repository shows who did it, and when.
 
+A baseline of an older version stays good. When NIST has changed its dates since, the scan judges the baseline by the new ones first, so the change does not count as a new finding. What a later version of the program recognises for the first time does.
+
 | Exit code | What the pipeline does |
 |---|---|
 | 0 | goes on |

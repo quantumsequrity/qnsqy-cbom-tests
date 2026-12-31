@@ -2,9 +2,10 @@
 //! join several CBOMs.
 
 use super::outputs::Outputs;
-use super::{read_json, read_json_and_sum, say_left_out, time_from, MergeArgs};
+use super::{read_json, read_json_and_sum, say_judged_again, say_left_out, time_from, MergeArgs};
 use crate::error::{exit, terminal, Result};
 use crate::handed_on::clean;
+use crate::ingest::judge_again;
 use crate::join::{self, Source};
 use crate::merge::{extended, link, merge, MergeOptions};
 use crate::output::json_bytes;
@@ -56,13 +57,17 @@ pub fn run(args: &MergeArgs) -> Result<u8> {
         }
         return Ok(exit::OK);
     }
-    let parts = CryptoParts::from_document(&cbom, &cbom_name)?;
     let (time, _) = time_from(args.timestamp.as_deref())?;
+    // What an older version said of the dates of NIST does not go into
+    // another document.
+    let timestamp = rfc3339(time).unwrap_or_default();
+    let again = judge_again(&mut cbom, &cbom_name, &timestamp)?;
+    let parts = CryptoParts::from_document(&cbom, &cbom_name)?;
     let merged = merge(
         sbom,
         &parts,
         &MergeOptions {
-            timestamp: rfc3339(time).unwrap_or_default(),
+            timestamp,
             drop_signature: args.drop_signature,
         },
         &sbom_name,
@@ -71,6 +76,9 @@ pub fn run(args: &MergeArgs) -> Result<u8> {
     let bytes = json_bytes(&merged)?;
     outputs.deliver(&bytes, &[], args.quiet)?;
     say_what_was_left_out();
+    if again && !args.quiet {
+        say_judged_again(&cbom_name);
+    }
     if !args.quiet && !outputs.to_standard_output() {
         let extended = extended(&merged);
         eprintln!(
@@ -93,12 +101,18 @@ pub fn run(args: &MergeArgs) -> Result<u8> {
 /// Join several CBOMs, or point at them from one document.
 fn join_all(args: &MergeArgs, outputs: &mut Outputs) -> Result<u8> {
     let mut sources = Vec::new();
-    for path in [&args.sbom, &args.cbom].into_iter().chain(&args.more) {
-        let (document, sha256) = read_json_and_sum(path)?;
-        sources.push(Source::new(path.display().to_string(), document, sha256));
-    }
     let (time, _) = time_from(args.timestamp.as_deref())?;
     let time = rfc3339(time).unwrap_or_default();
+    let mut again = Vec::new();
+    for path in [&args.sbom, &args.cbom].into_iter().chain(&args.more) {
+        let (mut document, sha256) = read_json_and_sum(path)?;
+        let name = path.display().to_string();
+        // A document that is only pointed at stays as it is.
+        if !args.link && judge_again(&mut document, &name, &time)? {
+            again.push(name.clone());
+        }
+        sources.push(Source::new(name, document, sha256));
+    }
     let result = if args.link {
         join::overview(&sources, &time)?
     } else {
@@ -108,6 +122,9 @@ fn join_all(args: &MergeArgs, outputs: &mut Outputs) -> Result<u8> {
     if !args.quiet {
         for source in &sources {
             say_left_out(source.file(), source.secrets_left_out());
+        }
+        for name in &again {
+            say_judged_again(name);
         }
     }
     if !args.quiet && !outputs.to_standard_output() {
