@@ -681,3 +681,123 @@ fn the_end_of_a_hash_function_is_a_stage_of_its_own() {
     assert_eq!(Stage::Hashes.id(), "hash-functions");
     assert!(Stage::Hashes.title().contains("2030"));
 }
+
+/// Nobody relies on the signature of a root certificate on itself. Over SHA-1
+/// it is said for the record, and the year of the key gives the place.
+#[test]
+fn a_root_certificate_over_sha1_has_the_place_of_its_key() {
+    let mut inv = Inventory::new(10);
+    for (name, key, signature) in [
+        ("old", "RSA-2048", "RSA-PKCS1-1.5-SHA-1-2048"),
+        ("new", "EC-P-256", "ECDSA-P-256-SHA-256"),
+    ] {
+        let mut read = |name: &str| {
+            let spec = crate::knowledge::names::parse(name).unwrap();
+            algorithm(&mut inv, spec, "roots.pem")
+        };
+        let body = CertificateAsset {
+            subject: Some(format!("CN={name}")),
+            issuer: Some(format!("CN={name}")),
+            signature_algorithm: Some(read(signature)),
+            subject_public_key: Some(read(key)),
+            ..CertificateAsset::default()
+        };
+        inv.insert(
+            Asset::new(
+                format!("crypto/certificate/{name}"),
+                format!("CN={name}"),
+                AssetKind::Certificate(Box::new(body)),
+                Basis::Read,
+                Occurrence::at("roots.pem").line(1),
+            )
+            .with("x509.ca", "true".to_string())
+            .with("x509.selfIssued", "true".to_string())
+            .with("x509.selfSigned", "true".to_string())
+            .with("x509.selfSignedBy", "signature".to_string()),
+        );
+    }
+    let made = plan(inv);
+    let (old, new) = (step(&made, "CN=old"), step(&made, "CN=new"));
+    assert_eq!((old.stage, new.stage), (Stage::Anchors, Stage::Anchors));
+    assert!(new.number < old.number);
+}
+
+/// Within a stage the year in which NIST ends an algorithm decides, and what
+/// it disallows today goes before every year.
+#[test]
+fn what_nist_ends_first_comes_first_in_its_stage() {
+    let mut inv = Inventory::new(20);
+    for (name, places) in [
+        ("RSA-PSS-SHA-256-3072", 5),
+        ("ECDSA-P-384", 4),
+        ("ECDSA-sect409k1", 3),
+        ("ECDSA-P-256", 2),
+        ("Ed25519", 1),
+        ("ECDH-P-384", 4),
+        ("ECDH-sect409k1", 3),
+        ("x25519", 2),
+        ("ECDH-P-256", 2),
+        ("FFDH-SRP", 1),
+    ] {
+        let spec = crate::knowledge::names::parse(name).unwrap();
+        for at in 0..places {
+            algorithm(&mut inv, spec.clone(), &format!("{at}"));
+        }
+    }
+    let made = plan(inv);
+    let steps: Vec<(&str, Stage)> = made
+        .steps
+        .iter()
+        .map(|step| (step.name.as_str(), step.stage))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            // Disallowed today, after 2027, and after 2032: of these the one
+            // that is deprecated today, then the others as before.
+            ("FFDH-SRP", Stage::Secrecy),
+            ("ECDH-P-256", Stage::Secrecy),
+            ("ECDH-sect409k1", Stage::Secrecy),
+            ("ECDH-P-384", Stage::Secrecy),
+            ("x25519", Stage::Secrecy),
+            ("ECDSA-P-256", Stage::Signatures),
+            ("Ed25519", Stage::Signatures),
+            ("ECDSA-sect409k1", Stage::Signatures),
+            ("RSA-PSS-SHA-256-3072", Stage::Signatures),
+            ("ECDSA-P-384", Stage::Signatures),
+        ]
+    );
+}
+
+#[test]
+fn what_nist_deprecates_today_comes_first_in_its_stage() {
+    let mut inv = Inventory::new(10);
+    for (name, at) in [
+        // More places than the curve has.
+        ("ECDSA-P-384", "a"),
+        ("ECDSA-P-384", "b"),
+        ("ECDSA-P-256", "c"),
+        ("FFDHE-modp3072", "d"),
+        ("FFDHE-modp3072", "e"),
+        ("ECDH-P-256", "f"),
+        ("MD5", "g"),
+    ] {
+        algorithm(&mut inv, crate::knowledge::names::parse(name).unwrap(), at);
+    }
+    let made = plan(inv);
+    let steps: Vec<(&str, Stage)> = made
+        .steps
+        .iter()
+        .map(|step| (step.name.as_str(), step.stage))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("MD5", Stage::Today),
+            ("ECDH-P-256", Stage::Secrecy),
+            ("FFDHE-modp3072", Stage::Secrecy),
+            ("ECDSA-P-256", Stage::Signatures),
+            ("ECDSA-P-384", Stage::Signatures),
+        ]
+    );
+}

@@ -514,8 +514,8 @@ pub struct PlanArgs {
     pub migration_years: Option<u16>,
 
     /// The year from which a quantum computer is to be reckoned with in that
-    /// scenario. Default: 2035, the year after which NIST IR 8547 no longer
-    /// allows the algorithms that it would break
+    /// scenario. Default: 2032, the year after which NIST plans to disallow
+    /// RSA and elliptic curves in general
     #[arg(long, value_name = "YEAR", value_parser = clap::value_parser!(u16).range(2000..=2300))]
     pub horizon: Option<u16>,
 
@@ -709,6 +709,16 @@ pub(crate) fn say_left_out(name: &str, secrets: usize) {
             }
         );
     }
+}
+
+/// Say that the findings of a CBOM were made again by what holds since NIST
+/// replaced its dates, for a result that is made from it or compared with it.
+pub(crate) fn say_judged_again(name: &str) {
+    eprintln!(
+        "note: {} was judged by what NIST said before 30 December 2026. Its findings were made \
+         again by what holds since that day; the file itself was not changed",
+        crate::error::terminal(name)
+    );
 }
 
 /// Read a JSON document named on the command line.

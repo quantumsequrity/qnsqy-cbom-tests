@@ -124,9 +124,10 @@ impl Category {
 /// Transition dates from a published rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Deadline {
-    /// The algorithm is deprecated after this year
+    /// The algorithm is deprecated after this year. The year of the table of
+    /// NIST (2026) says that it is deprecated since the day of that table
     pub deprecated_after: Option<u16>,
-    /// The algorithm is disallowed after this year
+    /// The algorithm is disallowed for new protection after this year
     pub disallowed_after: Option<u16>,
 }
 
@@ -154,6 +155,9 @@ pub struct Finding {
     pub cwe: Option<u32>,
     /// Transition dates, when a published rule gives them
     pub deadline: Option<Deadline>,
+    /// Whether NIST disallows today an algorithm that the finding is about. No
+    /// year says that
+    pub disallowed_today: bool,
     /// The first place the asset was found
     pub location: Option<Occurrence>,
     /// When the finding is about some places of the asset only: these, that
