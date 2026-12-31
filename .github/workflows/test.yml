@@ -37,8 +37,10 @@ jobs:
           curl -sSfL -o "$FILE" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$FILE"
           got=$( (sha256sum "$FILE" 2>/dev/null || shasum -a 256 "$FILE") | cut -c1-64)
           [ "$got" = "$SUM" ]
-          case "$FILE" in *.zip) unzip -q "$FILE" ;; *) tar xzf "$FILE" ;; esac
-          pwd >> "$GITHUB_PATH"
+          case "$FILE" in
+            *.zip) /c/Windows/System32/tar.exe -xf "$FILE"; cygpath -w "$PWD" >> "$GITHUB_PATH" ;;
+            *) tar xzf "$FILE"; pwd >> "$GITHUB_PATH" ;;
+          esac
         env:
           FILE: ${{ matrix.trivy }}
           SUM: ${{ matrix.sum }}
