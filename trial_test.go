@@ -156,7 +156,8 @@ func TestTrial(t *testing.T) {
 				open, strict string
 			}{
 				{[]tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256, tls.CurveP384}, "TLS 1.3 X25519MLKEM768; new certificate", "TLS 1.3 X25519MLKEM768; new certificate"},
-				{[]tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}, "TLS 1.3 X25519; new certificate", "refused, alert 40; then dns-01; new certificate"},
+				// Of the classical groups, Go 1.27.5 takes P-384 first: https://github.com/golang/go/blob/go1.27.5/doc/godebug.md?plain=1#L157-L165
+				{[]tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}, "TLS 1.3 CurveP384; new certificate", "refused, alert 40; then dns-01; new certificate"},
 			} {
 				check(fmt.Sprint("the authority offers ", c.offer), a.renew(funnel, c.offer), want(c.open, c.strict))
 			}
