@@ -1,0 +1,24 @@
+a1 P-256 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688870, server CA subject=CN = k3s-server-ca@1798688870)
+a2 P-256 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688870, server CA subject=CN = k3s-server-ca@1798688870)
+b1 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688870, server CA subject=CN = k3s-server-ca@1798688870)
+b2 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688870, server CA subject=CN = k3s-server-ca@1798688870)
+a31 not ready
+a31 P-256 supervisor serves a certificate of: OLD-CA (issuer=CN = k3s-server-ca@1798688905, server CA subject=CN = k3s-server-ca@1798688936)
+a32 P-256 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688936, server CA subject=CN = k3s-server-ca@1798688936)
+a41 P-256 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798689028, server CA subject=CN = k3s-server-ca@1798689028)
+Could not read certificate from <stdin>
+Unable to load certificate
+a42 P-256 supervisor serves a certificate of: OLD-CA (, server CA subject=CN = k3s-server-ca@1798689028)
+a51 not ready
+a51 P-256 supervisor serves a certificate of: OLD-CA (issuer=CN = k3s-server-ca@1798689050, server CA subject=CN = k3s-server-ca@1798689082)
+a52 not ready
+a52 P-256 supervisor serves a certificate of: OLD-CA (issuer=CN = k3s-server-ca@1798689050, server CA subject=CN = k3s-server-ca@1798689082)
+b31 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798688936, server CA subject=CN = k3s-server-ca@1798688936)
+b32 not ready
+b32 P-384 supervisor serves a certificate of: OLD-CA (issuer=CN = k3s-server-ca@1798688905, server CA subject=CN = k3s-server-ca@1798688936)
+Could not read certificate from <stdin>
+Unable to load certificate
+b41 P-384 supervisor serves a certificate of: OLD-CA (, server CA subject=CN = k3s-server-ca@1798689028)
+b42 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798689028, server CA subject=CN = k3s-server-ca@1798689028)
+b51 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798689082, server CA subject=CN = k3s-server-ca@1798689082)
+b52 P-384 supervisor serves a certificate of: NEW-CA (issuer=CN = k3s-server-ca@1798689082, server CA subject=CN = k3s-server-ca@1798689082)

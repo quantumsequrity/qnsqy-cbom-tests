@@ -1,0 +1,92 @@
+diff --git a/contrib/util/generate-custom-ca-certs.sh b/contrib/util/generate-custom-ca-certs.sh
+index 34e1a58..48b9755 100755
+--- a/contrib/util/generate-custom-ca-certs.sh
++++ b/contrib/util/generate-custom-ca-certs.sh
+@@ -9,6 +9,8 @@
+ # time; certificate data SHOULD NOT be changed once the cluster has been initialized.
+ #
+ # The output path may be overridden with the DATA_DIR environment variable.
++# The elliptic curve of the generated EC keys may be overridden with the EC_CURVE environment
++# variable, for example EC_CURVE=prime256v1. The default is secp384r1.
+ # 
+ # This script will also auto-generate certificates and keys for both root and intermediate
+ # certificate authorities if none are found.
+@@ -27,6 +29,7 @@ umask 027
+ TIMESTAMP=$(date +%s)
+ PRODUCT="${PRODUCT:-k3s}"
+ DATA_DIR="${DATA_DIR:-/var/lib/rancher/${PRODUCT}}"
++EC_CURVE="${EC_CURVE:-secp384r1}"
+ 
+ if type -t openssl-3 &>/dev/null; then
+   OPENSSL=openssl-3
+@@ -36,8 +39,8 @@ fi
+ 
+ echo "Using $(type -p ${OPENSSL}): $(${OPENSSL} version)"
+ 
+-if ! ${OPENSSL} ecparam -name prime256v1 -genkey -noout -out /dev/null &>/dev/null; then
+-  echo "openssl not found or missing Elliptic Curve (ecparam) support."
++if ! ${OPENSSL} ecparam -name ${EC_CURVE} -genkey -noout -out /dev/null &>/dev/null; then
++  echo "openssl not found or missing Elliptic Curve (ecparam) support for ${EC_CURVE}."
+   exit 1
+ fi
+ 
+@@ -133,7 +136,7 @@ fi
+ for TYPE in client server request-header etcd/peer etcd/server; do
+   CERT_NAME="${PRODUCT}-$(echo ${TYPE} | tr / -)-ca"
+   echo "Generating ${CERT_NAME} leaf certificate authority EC key and certificate"
+-  ${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${TYPE}-ca.key
++  ${OPENSSL} ecparam -name ${EC_CURVE} -genkey -noout -out ${TYPE}-ca.key
+   ${OPENSSL} req -new -nodes \
+                  -subj "/CN=${CERT_NAME}@${TIMESTAMP}" \
+                  -key ${TYPE}-ca.key |
+diff --git a/contrib/util/rotate-default-ca-certs.sh b/contrib/util/rotate-default-ca-certs.sh
+index 9633d28..ed29acc 100755
+--- a/contrib/util/rotate-default-ca-certs.sh
++++ b/contrib/util/rotate-default-ca-certs.sh
+@@ -9,6 +9,9 @@ umask 027
+ # signed by the new self-signed/cross-signed root CAs. The resulting cluster CA bundle will
+ # allow existing certificates to be trusted up until the original root CAs expire.
+ #
++# The elliptic curve of the generated EC keys may be overridden with the EC_CURVE environment
++# variable, for example EC_CURVE=prime256v1. The default is secp384r1.
++#
+ CONFIG="
+ [v3_ca]
+ subjectKeyIdentifier = hash
+@@ -17,6 +20,7 @@ basicConstraints=CA:true"
+ TIMESTAMP=$(date +%s)
+ PRODUCT="${PRODUCT:-k3s}"
+ DATA_DIR="${DATA_DIR:-/var/lib/rancher/${PRODUCT}}"
++EC_CURVE="${EC_CURVE:-secp384r1}"
+ TEMP_DIR="${DATA_DIR}/server/rotate-ca"
+ 
+ if type -t openssl-3 &>/dev/null; then
+@@ -27,8 +31,8 @@ fi
+ 
+ echo "Using $(type -p ${OPENSSL}): $(${OPENSSL} version)"
+ 
+-if ! ${OPENSSL} ecparam -name prime256v1 -genkey -out /dev/null &>/dev/null; then
+-  echo "openssl not found or missing Elliptic Curve (ecparam) support."
++if ! ${OPENSSL} ecparam -name ${EC_CURVE} -genkey -out /dev/null &>/dev/null; then
++  echo "openssl not found or missing Elliptic Curve (ecparam) support for ${EC_CURVE}."
+   exit 1
+ fi
+ 
+@@ -80,7 +84,7 @@ for TYPE in client server request-header etcd/peer etcd/server; do
+ 
+   CERT_NAME="${PRODUCT}-$(echo ${TYPE} | tr / -)-root"
+   echo "Generating ${CERT_NAME} root and cross-signed certificate authority key and certificates"
+-  ${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${TYPE}-root.key
++  ${OPENSSL} ecparam -name ${EC_CURVE} -genkey -noout -out ${TYPE}-root.key
+   ${OPENSSL} req -x509 -new -nodes -sha256 -days 7300 \
+                  -subj "/CN=${CERT_NAME}@${TIMESTAMP}" \
+                  -key ${TYPE}-root.key \
+@@ -99,7 +103,7 @@ for TYPE in client server request-header etcd/peer etcd/server; do
+                  -extensions v3_ca
+   CERT_NAME="${PRODUCT}-$(echo ${TYPE} | tr / -)-ca"
+   echo "Generating ${CERT_NAME} intermediate certificate authority key and certificates"
+-  ${OPENSSL} ecparam -name prime256v1 -genkey -noout -out ${TYPE}-ca.key
++  ${OPENSSL} ecparam -name ${EC_CURVE} -genkey -noout -out ${TYPE}-ca.key
+   ${OPENSSL} req -new -nodes \
+                  -subj "/CN=${CERT_NAME}@${TIMESTAMP}" \
+                  -key ${TYPE}-ca.key |

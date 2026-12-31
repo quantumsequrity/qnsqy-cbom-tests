@@ -1,0 +1,19 @@
+k-fb   Ready   <none>   1s    v1.37.4+k3s1
+--- rotation one
+script exit 0
+certificates saved to datastore
+rotate-ca exit 0
+k-fb   Ready   control-plane   22s   v1.37.4+k3s1
+pod/after-one created
+pod/after-one condition met
+in-pod CA certificates: 4
+     13 P-256 ecdsa-with-SHA384
+      5 P-384 ecdsa-with-SHA256
+      1 of 18
+18 of 18 verified
+supervisor: issuer=CN = k3s-server-ca@1798689146 / server CA: subject=CN = k3s-server-ca@1798689168
+--- rotation two
+script exit 0
+time="2026-12-31T03:53:02Z" level=fatal msg="Error: CA cert validation failed: Get \"https://127.0.0.1:6443/cacerts\": tls: failed to verify certificate: x509: certificate signed by unknown authority"
+rotate-ca exit 1
+NOT READY

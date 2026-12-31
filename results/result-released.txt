@@ -1,0 +1,25 @@
+k-fa   Ready   <none>   1s    v1.37.4+k3s1
+--- rotation one
+script exit 0
+certificates saved to datastore
+rotate-ca exit 0
+k-fa   Ready   control-plane   22s   v1.37.4+k3s1
+pod/after-one created
+pod/after-one condition met
+in-pod CA certificates: 4
+     18 P-256 ecdsa-with-SHA256
+      1 of 18
+18 of 18 verified
+supervisor: issuer=CN = k3s-server-ca@1798689168 / server CA: subject=CN = k3s-server-ca@1798689168
+--- rotation two
+script exit 0
+certificates saved to datastore
+rotate-ca exit 0
+k-fa   Ready   control-plane   35s   v1.37.4+k3s1
+pod/after-two created
+pod/after-two condition met
+in-pod CA certificates: 4
+     18 P-256 ecdsa-with-SHA256
+      1 of 18
+18 of 18 verified
+supervisor: issuer=CN = k3s-server-ca@1798689181 / server CA: subject=CN = k3s-server-ca@1798689181
