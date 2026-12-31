@@ -2,6 +2,8 @@
 
 [nuclei-templates 18923](https://github.com/projectdiscovery/nuclei-templates/pull/18923) adds `tls-deprecated-elliptic-curve` and `tls-deprecated-dh-dsa`. Its author tried them with `openssl s_server`. This trial asks whether they also give the right answer with other TLS libraries: 24 servers with 11 libraries, 133 cases, two templates, so 266 answers.
 
+The pull request got a second commit, 55ff54d42a801d0b96ef99f0cf4c112e6974ad4b, on 31 December 2026 at 14:27 UTC. The results below are for the first one, 377659b. The run for the second one is being made.
+
 ## What came out
 
 | TLS library | cases | `dh-dsa` right | `elliptic-curve` right | with `changed.patch` |

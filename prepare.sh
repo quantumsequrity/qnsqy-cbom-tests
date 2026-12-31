@@ -22,6 +22,7 @@ cert dsa -newkey dsa:certs/dsaparam.pem
 
 openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out certs/ffdhe2048.pem
 openssl dhparam -out certs/dh1024.pem 1024 2> /dev/null
+openssl dhparam -dsaparam -out certs/fips186.pem 2048 2> /dev/null      # p from DSA parameters: (p-1)/2 is not a prime
 # RFC 5114, section 2.3 (IKE group 24), p and g as OpenSSL knows them, written as plain "DH PARAMETERS"
 openssl genpkey -genparam -algorithm DHX -pkeyopt dh_rfc5114:3 -out certs/x942.pem
 openssl asn1parse -in certs/x942.pem | awk -F: '/INTEGER/ {print $NF}' > certs/x942.txt

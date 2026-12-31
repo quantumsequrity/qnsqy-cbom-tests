@@ -4,42 +4,43 @@
      cwe-id: CWE-327
    metadata:
      verified: true
--    max-request: 9
-+    max-request: 13
+-    max-request: 14
++    max-request: 17
    tags: js,ssl,tls,pqc,discovery
  
  javascript:
-@@ -143,15 +143,22 @@
- 
-       let results = [];
+@@ -218,15 +218,22 @@
+       let hybrid = selectedGroup(handshake(clientHello(TLS13_SUITES, Object.keys(PQ_GROUPS).join(""), SIGALGS, "")));
+       if (PQ_GROUPS[hybrid]) results.push("post-quantum:" + PQ_GROUPS[hybrid]);
  
 -      // Offer every curve, drop the one the server picks, and repeat until it refuses
 -      let offered = Object.keys(CURVES);
 -      while (offered.length > 0) {
--        let msgs = handshake(clientHello(TLS13_SUITES + ECDSA_SUITES + RSA_SUITES, offered.join(""), SIGALGS, true));
+-        let msgs = handshake(clientHello(TLS13_SUITES + ECDSA_SUITES + RSA_SUITES, offered.join(""), SIGALGS, ""));
 -        let group = selectedGroup(msgs);
 -        if (!offered.includes(group)) break;
 -        results.push("key-exchange:" + CURVES[group]);
 -        offered = offered.filter(g => g != group);
+-      }
 +      // Offer the curves, drop the one the server picks, and repeat until it refuses
-+      function ask(suites, offered, behind, tls13) {
++      function ask(suites, offered, behind, keyShares) {
 +        while (offered.length > 0) {
 +          let groups = offered.concat(behind.filter(g => !offered.includes(g)));
-+          let group = selectedGroup(handshake(clientHello(suites, groups.join(""), SIGALGS, tls13)));
++          let group = selectedGroup(handshake(clientHello(suites, groups.join(""), SIGALGS, keyShares)));
 +          if (!offered.includes(group)) break;
 +          if (!results.includes("key-exchange:" + CURVES[group])) results.push("key-exchange:" + CURVES[group]);
 +          offered = offered.filter(g => g != group);
 +        }
 +        return offered;
-       }
++      }
 +      // P-224, P-192, secp256k1 and brainpoolP256r1 exist only up to TLS 1.2, so ask for each version on its own
-+      ask(TLS13_SUITES, ["001d", "0017", "001f"], [], true);
-+      let left = ask(ECDSA_SUITES + RSA_SUITES, ["001d", "0017", "0015", "0013", "0016", "001a"], [], false);
++      ask(TLS13_SUITES, ["001d", "0017", "001f"], [], "");
++      let left = ask(ECDSA_SUITES + RSA_SUITES, ["001d", "0017", "0015", "0013", "0016", "001a"], []);
 +      // TLS 1.2: many servers use an ECDSA certificate only when its own curve is offered too
-+      ask(ECDSA_SUITES + RSA_SUITES, left, ["0017", "0018", "0019"], false);
++      ask(ECDSA_SUITES + RSA_SUITES, left, ["0017", "0018", "0019"]);
  
-       // TLS 1.3 encrypts the certificate, so read it from a TLS 1.2 handshake
-       let msgs = handshake(clientHello(ECDSA_SUITES, "001d001700180019001500130016001a001b001c001e", SIGALGS, false));
+       // Read the certificate from a TLS 1.2 handshake, where it is not encrypted
+       let msgs = handshake(clientHello(ECDSA_SUITES, "001d001700180019001500130016001a001b001c001e", SIGALGS));
 --- a/tls-deprecated-dh-dsa.yaml
 +++ b/tls-deprecated-dh-dsa.yaml
 @@ -34,7 +34,7 @@

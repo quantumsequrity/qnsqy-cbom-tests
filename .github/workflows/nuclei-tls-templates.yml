@@ -1,5 +1,5 @@
 # nuclei-tls-templates.yml: do two new nuclei templates give the right answer with the TLS servers that people run?
-# https://github.com/projectdiscovery/nuclei-templates/pull/18923 at commit 377659b02f98a04cb0e9c54fb15b4e058a093e59
+# https://github.com/projectdiscovery/nuclei-templates/pull/18923 at commit 55ff54d42a801d0b96ef99f0cf4c112e6974ad4b
 # Every server is started by this workflow on GitHub's own machine and listens on 127.0.0.1. No other host is asked. No secrets are needed.
 name: nuclei-tls-templates
 on:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 env:
   NUCLEI_VERSION: 3.11.1
-  PR: 377659b02f98a04cb0e9c54fb15b4e058a093e59
+  PR: 55ff54d42a801d0b96ef99f0cf4c112e6974ad4b
 defaults:
   run:
     shell: bash
@@ -33,11 +33,11 @@ jobs:
           mkdir templates && cd templates
           raw=https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/$PR/javascript
           curl -fsSL --retry 3 -O "$raw/enumeration/ssl/tls-deprecated-elliptic-curve.yaml" -O "$raw/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml"
-          printf '%s\n' "0145e3169ed1444143433cd8a7cdd6ba8fd7ef64eb36bb0716d9bc2d165ae8e8  tls-deprecated-elliptic-curve.yaml" "3b1c8f95539b8cde84e42366a5c2c3165010964296e5aa1919595c65b4cc49d2  tls-deprecated-dh-dsa.yaml" | sha256sum -c
+          printf '%s\n' "02d7b66265c3224603b23b75d14fb2c2230aa9c9e40aa17d579c0ac4b529fc35  tls-deprecated-elliptic-curve.yaml" "7e1305fb5aa718dea0b23d14e4a2c3a02173ec65b686a1776e5b76d1a87eb5dd  tls-deprecated-dh-dsa.yaml" | sha256sum -c
       - name: certificates, DH groups, our signed copy of the templates
         run: |
           echo "127.0.0.1 tls.example.test" | sudo tee -a /etc/hosts
-          openssl version
+          openssl version; openssl list -tls1_3 -tls-groups
           bash prepare.sh
 
       - name: nginx 1.10.3 of Ubuntu 16.04
@@ -119,7 +119,7 @@ jobs:
           mkdir templates && cd templates
           raw=https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/$PR/javascript
           curl -fsSL --retry 3 -O "$raw/enumeration/ssl/tls-deprecated-elliptic-curve.yaml" -O "$raw/misconfiguration/ssl/tls-deprecated-dh-dsa.yaml"
-          printf '%s\n' "0145e3169ed1444143433cd8a7cdd6ba8fd7ef64eb36bb0716d9bc2d165ae8e8  tls-deprecated-elliptic-curve.yaml" "3b1c8f95539b8cde84e42366a5c2c3165010964296e5aa1919595c65b4cc49d2  tls-deprecated-dh-dsa.yaml" | sha256sum -c
+          printf '%s\n' "02d7b66265c3224603b23b75d14fb2c2230aa9c9e40aa17d579c0ac4b529fc35  tls-deprecated-elliptic-curve.yaml" "7e1305fb5aa718dea0b23d14e4a2c3a02173ec65b686a1776e5b76d1a87eb5dd  tls-deprecated-dh-dsa.yaml" | sha256sum -c
       - name: certificates in Windows' own store
         shell: pwsh
         run: |

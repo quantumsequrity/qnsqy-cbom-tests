@@ -15,6 +15,7 @@ CURVES = {
     "brainpoolP256r1": ("brainpoolP256r1", "Peer Temp Key: ECDH, brainpoolP256r1,", ("1.2",), "001a"),
     "brainpoolP256r1tls13": ("brainpoolP256r1tls13", "Negotiated TLS1.3 group: brainpoolP256r1tls13", ("1.3",), None),
 }
+MLKEM = ("X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "MLKEM512", "MLKEM768", "MLKEM1024")
 CERT_KEYS = {"prime256v1": "ECDSA-P-256", "secp224r1": "ECDSA-P-224", "prime192v1": "ECDSA-P-192",
              "secp256k1": "ECDSA-secp256k1", "brainpoolP256r1": "ECDSA-brainpoolP256r1"}
 ECDSA = "ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ECDSA+SHA1"
@@ -92,6 +93,11 @@ def dh_prime(out):
     return int.from_bytes(raw[6:6 + int.from_bytes(raw[4:6], "big")], "big")
 
 
+def safe_prime(p):
+    """(p-1)/2 is a prime too, says "openssl prime"."""
+    return "is prime" in run([OPENSSL, "prime", str((p - 1) // 2)])
+
+
 def cookie(port, sni):
     """Is there a cookie (extension 44) in the HelloRetryRequest? The client sends a key share for a group that hardly anybody has, so that one comes."""
     out = s_client(port, sni, "1.3", "-msg", "-groups", "brainpoolP512r1tls13:X25519:P-256:P-384")
@@ -131,12 +137,16 @@ def truth(port, sni):
         if auth == "aDSS":
             dh["1.2"].add("DSA-certificate")
         p = dh_prime(out)
-        seen.append("%s %s-bit" % (known.get(p, "DHE"), p.bit_length()))
+        safe = safe_prime(p)
+        seen.append("%s %s-bit%s" % (known.get(p, "DHE"), p.bit_length(), "" if safe or p in known else ", not a safe prime"))
         if p in known:
             dh["1.2"].add("DH-group:%s(%d-bit)" % (known[p], p.bit_length()))
         elif p.bit_length() < 2048:
             dh["1.2"].add("DH-group:%d-bit" % p.bit_length())
-    return {"versions": alive, CURVE: curve, DH: dh, "dhe": seen}
+        elif not safe:
+            dh["1.2"].add("DH-group:%d-bit(not-a-safe-prime)" % p.bit_length())
+    mlkem = [g for g in MLKEM if s_client(port, sni, "1.3", "-groups", g)]
+    return {"versions": alive, CURVE: curve, DH: dh, "dhe": seen, "mlkem": mlkem}
 
 
 def templates(host, port, folder):
@@ -152,4 +162,5 @@ def templates(host, port, folder):
         found = said.setdefault(d["template-id"], set())
         if d.get("matcher-status"):
             found.update(d.get("extracted-results") or ["matched without a text"])
+            found.update(["matcher:" + d["matcher-name"]] if d.get("matcher-name") else [])
     return said, out

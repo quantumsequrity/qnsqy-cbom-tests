@@ -180,6 +180,8 @@ AP, HA, EN = "Apache 2.4.72, OpenSSL 3.5", "HAProxy 3.3, AWS-LC 4.0.0", "Envoy 1
 DE, DR = "as it comes, P-256 certificate", "as it comes, RSA certificate"
 RSA, EC2 = ("rsa",), ("rsa", "p256")
 P384 = "TLS 1.2 only, P-384 certificate"
+T13 = "TLS 1.3 only, %s certificate"
+KIND = {"p256": "P-256", "rsa": "RSA", "p384": "P-384", "ed25519": "Ed25519"}
 CASES = {
     "openssl": [
         (OLD, DR, [], nginx("nginx-old"), dict(certs=RSA)),
@@ -195,10 +197,11 @@ CASES = {
         (N30, "P-384 only, P-384 certificate", ["p384", "both"], nginx("nginx-3.0"), dict(certs=("p384",), curves="secp384r1")),
         (N30, "RSA and P-256 certificates", ["two"], nginx("nginx-3.0"), dict(certs=EC2)),
         (N30, "DHE with ffdhe2048", ["dhe DHE 2048-bit"], nginx("nginx-3.0"), dict(certs=RSA, dh="ffdhe2048")),
+        (N30, "DHE with 2048-bit FIPS 186 parameters", ["dhe DHE 2048-bit, not a safe prime"], nginx("nginx-3.0"), dict(certs=RSA, dh="fips186")),
         (N30, "DHE with RFC 5114 group 24", ["dhe IKE-group-24 2048-bit"], nginx("nginx-3.0"), dict(certs=RSA, dh="group24")),
         (N35, DE, [], nginx("nginx-3.5"), {}),
         (N35, DR, [], nginx("nginx-3.5"), dict(certs=RSA)),
-        (N35, "TLS 1.3 only", ["1.3"], nginx("nginx-3.5"), dict(version="1.3")),
+        (N35, T13 % "P-256", ["1.3"], nginx("nginx-3.5"), dict(version="1.3")),
         (N35, "X25519MLKEM768 only", ["mlkem"], nginx("nginx-3.5"), dict(curves="X25519MLKEM768")),
         (N35, "Ed25519 certificate", ["ed25519"], nginx("nginx-3.5"), dict(certs=("ed25519",))),
         (N35, "needs SNI, asked by name", ["sni"], nginx("nginx-3.5"), dict(sni=True)),
@@ -224,7 +227,7 @@ CASES = {
         (EN, DE, [], envoy, {}),
         (EN, DR, [], envoy, dict(certs=RSA)),
         (EN, P384, ["1.2"], envoy, dict(certs=("p384",), version="1.2")),
-        (EN, "TLS 1.3 only", ["1.3"], envoy, dict(version="1.3")),
+        (EN, T13 % "P-256", ["1.3"], envoy, dict(version="1.3")),
         (EN, "X25519MLKEM768 only", ["mlkem"], envoy, dict(curves=["X25519MLKEM768"])),
         (EN, "P-384 only, P-384 certificate", ["p384"], envoy, dict(certs=("p384",), curves=["P-384"])),
         (EN, "wants a client certificate", ["client"], envoy, dict(client=True)),
@@ -242,7 +245,7 @@ CASES["go-java"] += [
     (G26, P384, ["1.2"], go("go1.26"), (("p384",), "-version", "1.2")),
     (G26, "Ed25519 certificate", ["ed25519"], go("go1.26"), dict(certs=("ed25519",))),
     (G26, "wants a client certificate", ["client"], go("go1.26"), (("p256",), "-client")),
-    (G27, "TLS 1.3 only", ["1.3"], go("go1.27"), (("p256",), "-version", "1.3")),
+    (G27, T13 % "P-256", ["1.3"], go("go1.27"), (("p256",), "-version", "1.3")),
     (G27, "X25519MLKEM768 only", ["mlkem"], go("go1.27"), (("p256",), "-groups", "mlkem")),
     (G27, "P-384 only, P-384 certificate", ["p384"], go("go1.27"), (("p384",), "-groups", "p384")),
     (G27, "needs SNI, asked by name", ["sni"], go("go1.27"), (("p256",), "-sni", NAME)),
@@ -258,7 +261,7 @@ CASES["go-java"] += [
     ("Java 17.0.21", P384, ["1.2"], J17, dict(certs=("p384",), version="TLSv1.2")),
     ("Java 17.0.21", "DHE with a 1024-bit group", ["dhe DHE 1024-bit"], J17, dict(certs=RSA, options=("-Djdk.tls.ephemeralDHKeySize=1024",))),
     ("Java 17.0.21", "DSA certificate", ["dsa"], J17, dict(certs=("dsa",))),
-    ("Java 21.0.13", "TLS 1.3 only", ["1.3"], J21, dict(version="TLSv1.3")),
+    ("Java 21.0.13", T13 % "P-256", ["1.3"], J21, dict(version="TLSv1.3")),
     ("Java 21.0.13", "Ed25519 certificate", ["ed25519"], J21, dict(certs=("ed25519",))),
     ("Java 21.0.13", "wants a client certificate", ["client"], J21, dict(client=True)),
     ("Java 25.0.5", "P-384 only, P-384 certificate", ["p384"], J25, dict(certs=("p384",), options=("-Djdk.tls.namedGroups=secp384r1",))),
@@ -273,10 +276,11 @@ CASES["gnutls-nss"] = [
     (G7, P384, ["1.2"], g7, dict(certs=("p384",), priority="NORMAL:-VERS-ALL:+VERS-TLS1.2")),
     (G7, "Ed25519 certificate", ["ed25519"], g7, dict(certs=("ed25519",))),
     (G7, "DHE with RFC 5114 group 24", ["dhe IKE-group-24 2048-bit"], g7, dict(certs=RSA, dh="group24")),
+    (G7, "DHE with 2048-bit FIPS 186 parameters", ["dhe DHE 2048-bit, not a safe prime"], g7, dict(certs=RSA, dh="fips186")),
     (G7, "DSA certificate", ["dsa"], g7, dict(certs=("dsa",), priority="NORMAL:+DHE-DSS:+SIGN-DSA-SHA256:+SIGN-DSA-SHA1")),
     (G8, DE, [], g8, {}),
     (G8, DR, [], g8, dict(certs=RSA)),
-    (G8, "TLS 1.3 only", ["1.3"], g8, dict(priority="NORMAL:-VERS-ALL:+VERS-TLS1.3")),
+    (G8, T13 % "P-256", ["1.3"], g8, dict(priority="NORMAL:-VERS-ALL:+VERS-TLS1.3")),
     (G8, "P-384 only, P-384 certificate", ["p384"], g8, dict(certs=("p384",), priority="NORMAL:-GROUP-ALL:+GROUP-SECP384R1")),
     (G8, "wants a client certificate", ["client"], g8, dict(client=True)),
     (NS, DE, ["cookie"], nss, {}),
@@ -284,7 +288,7 @@ CASES["gnutls-nss"] = [
     (NS, "RSA and P-256 certificates", ["two"], nss, dict(certs=EC2)),
     (NS, "TLS 1.2 only", ["1.2"], nss, (("p256",), "-V", "tls1.2:tls1.2")),
     (NS, P384, ["1.2"], nss, (("p384",), "-V", "tls1.2:tls1.2")),
-    (NS, "TLS 1.3 only", ["1.3"], nss, (("p256",), "-V", "tls1.3:tls1.3")),
+    (NS, T13 % "P-256", ["1.3"], nss, (("p256",), "-V", "tls1.3:tls1.3")),
     (NS, "P-384 only, P-384 certificate", ["p384"], nss, (("p384",), "-I", "P384")),
     (NS, "wants a client certificate", ["client"], nss, (("p256",), "-r", "-r")),
 ]
@@ -295,7 +299,7 @@ CASES["built"] = [
     (M3, DR, [], m3, dict(certs=RSA)),
     (M3, "TLS 1.2 only", ["1.2"], m3, (("p256",), "max_version=tls12")),
     (M3, P384, ["1.2"], m3, (("p384",), "max_version=tls12")),
-    (M3, "TLS 1.3 only", ["1.3"], m3, (("p256",), "min_version=tls13")),
+    (M3, T13 % "P-256", ["1.3"], m3, (("p256",), "min_version=tls13")),
     (M3, "P-384 only, P-384 certificate", ["p384"], m3, (("p384",), "groups=secp384r1")),
     (M3, "RSA and P-256 certificates", ["two"], m3, dict(certs=EC2)),
     (M4, DE, [], m4, {}),
@@ -306,7 +310,7 @@ CASES["built"] = [
     (WO, DR, [], wolfssl, (RSA, "-v", "d")),
     (WO, "TLS 1.2 only", ["1.2"], wolfssl, (("p256",), "-v", "3")),
     (WO, P384, ["1.2"], wolfssl, (("p384",), "-v", "3")),
-    (WO, "TLS 1.3 only", ["1.3"], wolfssl, (("p256",), "-v", "4")),
+    (WO, T13 % "P-256", ["1.3"], wolfssl, (("p256",), "-v", "4")),
     (WO, "cookie in the HelloRetryRequest", ["cookie"], wolfssl, (("p256",), "-v", "4", "-J")),
     (WO, "Ed25519 certificate", ["ed25519"], wolfssl, (("ed25519",), "-v", "d")),
     (RU, DE, [], rustls, {}),
@@ -323,11 +327,31 @@ CASES["windows"] = [
     (WIN + ", SslStream", DR, [], windows("sslstream"), dict(certs=RSA)),
     (WIN + ", SslStream", "TLS 1.2 only", ["1.2"], windows("sslstream"), dict(version="1.2")),
     (WIN + ", SslStream", P384, ["1.2"], windows("sslstream"), dict(certs=("p384",), version="1.2")),
-    (WIN + ", SslStream", "TLS 1.3 only", ["1.3"], windows("sslstream"), dict(version="1.3")),
+    (WIN + ", SslStream", T13 % "P-256", ["1.3"], windows("sslstream"), dict(version="1.3")),
     (WIN + ", HTTP.sys (IIS)", DE, [], windows("httpsys"), {}),
     (WIN + ", HTTP.sys (IIS)", DR, [], windows("httpsys"), dict(certs=RSA)),
     (WIN + ", HTTP.sys (IIS)", "P-384 certificate", [], windows("httpsys"), dict(certs=("p384",))),
 ]
+# TLS 1.3 encrypts the certificate, so the template has to find out in another way: the same setting with other certificates
+def only13(group, server, start, kinds, args):
+    CASES[group].extend((server, T13 % KIND[k], ["1.3"], start, args((k,))) for k in kinds)
+
+
+only13("openssl", N35, nginx("nginx-3.5"), ("rsa", "p384", "ed25519"), lambda c: dict(certs=c, version="1.3"))
+only13("openssl", N11, nginx("nginx-1.1.1"), ("p256",), lambda c: dict(certs=c, version="1.3"))
+only13("go-java", G27, go("go1.27"), ("rsa", "p384", "ed25519"), lambda c: (c, "-version", "1.3"))
+only13("go-java", "Java 21.0.13", J21, ("rsa", "p384", "ed25519"), lambda c: dict(certs=c, version="TLSv1.3"))
+only13("go-java", "Java 17.0.21", J17, ("p256",), lambda c: dict(certs=c, version="TLSv1.3"))
+only13("go-java", "Java 25.0.5", J25, ("p256",), lambda c: dict(certs=c, version="TLSv1.3"))
+only13("others", HA, haproxy, ("p256", "rsa", "p384"), lambda c: dict(certs=c, more="ssl-min-ver TLSv1.3"))
+only13("others", EN, envoy, ("rsa", "p384"), lambda c: dict(certs=c, version="1.3"))
+only13("gnutls-nss", G8, g8, ("rsa", "p384", "ed25519"), lambda c: dict(certs=c, priority="NORMAL:-VERS-ALL:+VERS-TLS1.3"))
+only13("gnutls-nss", NS, nss, ("rsa", "p384"), lambda c: (c, "-V", "tls1.3:tls1.3"))
+only13("built", M3, m3, ("rsa", "p384"), lambda c: (c, "min_version=tls13"))
+only13("built", M4, m4, ("p256",), lambda c: (c, "min_version=tls13"))
+only13("built", WO, wolfssl, ("rsa", "p384", "ed25519"), lambda c: (c, "-v", "4"))
+only13("built", RU, rustls, ("p256", "rsa", "p384", "ed25519"), lambda c: dict(certs=c, setting="1.3"))
+only13("windows", WIN + ", SslStream", windows("sslstream"), ("rsa", "p384"), lambda c: dict(certs=c, version="1.3"))
 # the differences that the table in README.md names; everything else has to be "same"
 EXPECTED = json.load(open("expected.json")) if os.path.exists("expected.json") else {}
 
@@ -352,14 +376,20 @@ def stop(p):
     p.wait(30)
 
 
-def differences(there, said):
-    says = {"DSA-certificate" if x.startswith("DSA-certificate") else x for x in said}      # the number behind it is the cipher suite, no property of the server
+def differences(there, said, mlkem):
+    """What the template says and what is there. mlkem: the ML-KEM groups of the server, for the curve template, whose result name depends on them."""
+    says = {"DSA-certificate" if x.startswith("DSA-certificate") else x for x in said if not x.startswith(("matcher:", "post-quantum:"))}      # the number behind "DSA-certificate" is the cipher suite, no property of the server
     all_there = there["1.2"] | there["1.3"]
-    return sorted(["not reported: %s (TLS %s)" % (x, ", ".join(v for v in ("1.2", "1.3") if x in there[v])) for x in all_there - says] + ["reported, not there: " + x for x in says - all_there])
+    r = ["not reported: %s (TLS %s)" % (x, ", ".join(v for v in ("1.2", "1.3") if x in there[v])) for x in all_there - says] + ["reported, not there: " + x for x in says - all_there]
+    if says and mlkem is not None:
+        right = "post-quantum-available" if mlkem else "no-post-quantum"
+        r += ["result name is not " + right] if "matcher:" + right not in said else []
+        r += ["reported, not there: " + x for x in said if x.startswith("post-quantum:") and x[13:] not in mlkem]
+    return sorted(r)
 
 
 def words(found):
-    return " ".join(sorted(x.replace("key-exchange:", "").replace("certificate:", "cert=") for x in found)) or "nothing"
+    return " ".join(sorted(x.replace("key-exchange:", "").replace("certificate:", "cert=").replace("matcher:", "name=").replace("post-quantum:", "pq=") for x in found)) or "nothing"
 
 
 def main(group):
@@ -404,13 +434,14 @@ def main(group):
                 continue
             there = {v: t[template][v] for v in ("1.2", "1.3")}
             key = "%s | %s | %s" % (server, special, template)
-            now, then = differences(there, said[template]), differences(there, changed.get(template, {"no answer"}))
+            mlkem = t["mlkem"] if template == ask.CURVE else None
+            now, then = differences(there, said[template], mlkem), differences(there, changed.get(template, {"no answer"}), mlkem)
             verdict = "DIFFERS" if now else "same"
             if EXPECTED.get(key, [[], []]) != [now, then]:
                 bad += 1
-            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], says=sorted(said[template]), differs=now, changed_says=sorted(changed.get(template, {"no answer"})), changed_differs=then))
+            results.append(dict(group=group, server=server, special=special, template=template, versions=t["versions"], there={v: sorted(there[v]) for v in there}, dhe=t["dhe"], mlkem=t["mlkem"], says=sorted(said[template]), differs=now, changed_says=sorted(changed.get(template, {"no answer"})), changed_differs=then))
             print("%-8s %s | %s | %s | there: 1.2 [%s] 1.3 [%s]%s | says: %s%s" % (verdict, server, special, "curves" if template == ask.CURVE else "dh-dsa", words(there["1.2"]), words(there["1.3"]),
-                  " " + str(t["dhe"]) if template == ask.DH and t["dhe"] else "", words(said[template]), " | " + "; ".join(now) if now else ""), flush=True)
+                  " " + str(t["dhe"]) if template == ask.DH and t["dhe"] else " ML-KEM [%s]" % " ".join(t["mlkem"]) if template == ask.CURVE else "", words(said[template]), " | " + "; ".join(now) if now else ""), flush=True)
             if now or then:
                 print("         with changed.patch: %s" % ("; ".join(then) or "same"), flush=True)
     with open("results/%s.json" % (os.environ.get("RESULT") or group), "w") as f:
