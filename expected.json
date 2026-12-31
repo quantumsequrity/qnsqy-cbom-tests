@@ -1,0 +1,215 @@
+{
+ "Mbed TLS 3.6.8 | as it comes, RSA certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:brainpoolP256r1 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Mbed TLS 3.6.8 | TLS 1.2 only, P-384 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:P-256 (TLS 1.2)",
+   "not reported: key-exchange:X25519 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Mbed TLS 3.6.8 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Mbed TLS 3.6.8 | RSA and P-256 certificates | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:brainpoolP256r1 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Mbed TLS 4.3.0 | as it comes, P-256 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:brainpoolP256r1 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Mbed TLS 4.3.0 | as it comes, RSA certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:brainpoolP256r1 (TLS 1.2)"
+  ],
+  []
+ ],
+ "wolfSSL 5.9.6 | as it comes, P-256 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "reported, not there: key-exchange:P-224"
+  ],
+  []
+ ],
+ "wolfSSL 5.9.6 | as it comes, RSA certificate | tls-deprecated-elliptic-curve": [
+  [
+   "reported, not there: key-exchange:P-224"
+  ],
+  []
+ ],
+ "wolfSSL 5.9.6 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)",
+   "reported, not there: key-exchange:P-224"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "wolfSSL 5.9.6 | cookie in the HelloRetryRequest | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)",
+   "reported, not there: key-exchange:P-224"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "wolfSSL 5.9.6 | Ed25519 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "reported, not there: key-exchange:P-224"
+  ],
+  []
+ ],
+ "rustls 0.23.49 | X25519MLKEM768 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "GnuTLS 3.8.12 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "NSS 3.120 | TLS 1.2 only, P-384 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:P-256 (TLS 1.2)",
+   "not reported: key-exchange:X25519 (TLS 1.2)"
+  ],
+  []
+ ],
+ "NSS 3.120 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Go 1.27.5 net/http | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Go 1.27.5 net/http | X25519MLKEM768 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Java 17.0.21 | TLS 1.2 only, P-384 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:P-256 (TLS 1.2)",
+   "not reported: key-exchange:X25519 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Java 21.0.13 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "nginx 1.24.0, OpenSSL 1.1.1 | TLS 1.2 only, P-384 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:P-256 (TLS 1.2)",
+   "not reported: key-exchange:X25519 (TLS 1.2)"
+  ],
+  []
+ ],
+ "nginx 1.30.9, OpenSSL 3.5 | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "nginx 1.30.9, OpenSSL 3.5 | X25519MLKEM768 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "nginx 1.30.9, OpenSSL 3.5 | X25519MLKEM768 and brainpoolP256r1 | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:brainpoolP256r1 (TLS 1.2)"
+  ],
+  []
+ ],
+ "HAProxy 3.3, AWS-LC 4.0.0 | X25519MLKEM768 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Envoy 1.40.2, BoringSSL | TLS 1.2 only, P-384 certificate | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: key-exchange:P-256 (TLS 1.2)",
+   "not reported: key-exchange:X25519 (TLS 1.2)"
+  ],
+  []
+ ],
+ "Envoy 1.40.2, BoringSSL | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Envoy 1.40.2, BoringSSL | X25519MLKEM768 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Windows Server 2022, SslStream | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ],
+ "Windows Server 2025, SslStream | TLS 1.3 only | tls-deprecated-elliptic-curve": [
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ],
+  [
+   "not reported: certificate:ECDSA-P-256 (TLS 1.3)"
+  ]
+ ]
+}
