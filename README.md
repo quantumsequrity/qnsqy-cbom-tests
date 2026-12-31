@@ -1,6 +1,6 @@
 # Sparkle with ML-DSA: do its own tools agree with OpenSSL and Go on macOS?
 
-[Pull request 3000](https://github.com/sparkle-project/Sparkle/pull/3000) of Sparkle, the updater inside many macOS apps, adds ML-DSA-87 signatures beside EdDSA. This trial builds the branch at [c30838a](https://github.com/sparkle-project/Sparkle/tree/c30838a37ad91a252aaba1f174c84fbcc0e5fde6) with the command of the project's own workflow, changes nothing in it, and runs its real `generate_keys`, `sign_update`, `generate_appcast` and `sparkle` on macOS 15 (Apple silicon and Intel) and macOS 26.
+[Pull request 3000](https://github.com/sparkle-project/Sparkle/pull/3000) of Sparkle, the updater inside many macOS apps, adds ML-DSA-87 signatures beside EdDSA. This trial builds the branch at [c30838a](https://github.com/sparkle-project/Sparkle/tree/c30838a37ad91a252aaba1f174c84fbcc0e5fde6) with the command of the project's own workflow, changes nothing in it, and runs its real `generate_keys`, `sign_update`, `generate_appcast` and `sparkle` on macOS 15 (Apple silicon and Intel), macOS 26 and macOS 27.
 
 - S: signatures and keys in both directions, against OpenSSL 3.5 and Go 1.27.5, one changed byte refused on every side, and the ML-DSA-87 tests of Wycheproof through the project's verifier.
 - V: an update with the old signature, the new one or both, for an app with the old key, the new key or both keys, through `SUSignatureVerifier`.

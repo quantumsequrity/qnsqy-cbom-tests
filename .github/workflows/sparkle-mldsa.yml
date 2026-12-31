@@ -17,11 +17,11 @@ env:
 jobs:
   build:
     name: build
-    # The image and the Xcode of the project's own workflow. The programs are universal and run on every machine below.
-    runs-on: macos-26
-    timeout-minutes: 45
+    # The programs are built once, for Apple silicon and Intel, and run on every machine below.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: trial, persist-credentials: false }
@@ -57,8 +57,8 @@ jobs:
             Vendor/ed25519-sparkle/src/{add_scalar,fe,ge,key_exchange,keypair,sc,seed,sha512,sign,verify}.c Vendor/mldsa-native/mldsa_native.c \
             -framework Foundation -framework Security -framework CoreServices
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz
-          echo "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  go.tar.gz" | shasum -a 256 -c -
+          curl -fsSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz
+          echo "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597  go.tar.gz" | shasum -a 256 -c -
           tar -xzf go.tar.gz
           for arch in arm64 amd64; do
             (cd "$GITHUB_WORKSPACE/trial/go" && GOTOOLCHAIN=local GOARCH=$arch "$RUNNER_TEMP/go/bin/go" build -o "$RUNNER_TEMP/go-side-$arch" .)
@@ -73,14 +73,6 @@ jobs:
           tar -czf built.tar.gz built; ls -l built.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: built, path: built.tar.gz, retention-days: 1 }
-      - name: The unit tests for both architectures, to run them on macOS 15 too
-        working-directory: sparkle
-        run: |
-          xcodebuild build-for-testing -project Sparkle.xcodeproj -scheme Distribution -derivedDataPath ../unit ONLY_ACTIVE_ARCH=NO > "$RUNNER_TEMP/build.log" 2>&1 || { python3 -I ../trial/why.py "$RUNNER_TEMP/build.log"; exit 1; }
-          grep '^\*\* ' "$RUNNER_TEMP/build.log"
-          cd .. && ls unit/Build/Products && tar -czf unit.tar.gz --exclude '*.dSYM' unit/Build/Products && ls -l unit.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: unit, path: unit.tar.gz, retention-days: 1 }
 
   tools:
     name: tools on ${{ matrix.image }}
@@ -88,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15, macos-26, macos-15-intel]
+        image: [macos-15-intel, macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.image }}
     timeout-minutes: 40
     steps:
@@ -137,34 +129,19 @@ jobs:
         if: always()
         run: security delete-keychain "$RUNNER_TEMP/trial.keychain-db"
 
-  their-unit-tests:
-    name: the project's unit tests, built above, on ${{ matrix.image }}
-    needs: build
+  their-tests:
+    name: the project's own tests on ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15, macos-15-intel]
+        include:
+          - { image: macos-15-intel, xcode: '26.3' }
+          - { image: macos-15, xcode: '26.3' }
+          - { image: macos-26, xcode: '26.6' }
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { path: trial, persist-credentials: false }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: unit }
-      - name: Run them
-        run: |
-          sw_vers; uname -m; xcodebuild -version; tar -xzf unit.tar.gz
-          xcodebuild test-without-building -xctestrun unit/Build/Products/*.xctestrun -destination "platform=macOS,arch=$(uname -m)" -resultBundlePath "$RUNNER_TEMP/unit.xcresult" > "$RUNNER_TEMP/unit.log" 2>&1 || true
-          grep -E 'Executed [0-9]+ tests' "$RUNNER_TEMP/unit.log" | tail -1; python3 -I trial/count_tests.py 204 "$RUNNER_TEMP/unit.xcresult" || { tail -5 "$RUNNER_TEMP/unit.log" | cut -c1-400; exit 1; }
-
-  their-tests:
-    name: the project's own tests on macos-26
-    runs-on: macos-26
-    timeout-minutes: 60
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: trial, persist-credentials: false }
