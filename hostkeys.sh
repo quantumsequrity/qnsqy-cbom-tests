@@ -5,7 +5,7 @@
 #              PATCH  diff of pull request 7426      WORK   an empty folder
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); port=2222; boots=0; measured=0; bad=0
-planned_boots=22; planned=$((8*2 + 13*7 + 1*6 + 6))   # 8 boots with 2 checks, 13 with 7, one with 6, and 6 checks that compare
+planned_boots=22; planned=$((8*2 + 13*7 + 1*6 + 7))   # 8 boots with 2 checks, 13 with 7, one with 6, and 7 single checks
 table=$WORK/table.md
 ssh-keygen -q -t ecdsa -b 384 -N '' -C trial -f "$WORK/user"      # a key to sign in with, made for this run only
 
@@ -33,6 +33,7 @@ prints() { awk '$1 == "KEY" {print $2 "/" $3}' "$WORK/$1/facts" | sort | paste -
 disk() { qemu-img create -q -f qcow2 -F "$3" -b "$2" "$WORK/$1.qcow2" 8G; }     # NAME FROM FORMAT: a new disk on top of FROM
 
 boot() {      # NAME DISK INSTANCE-ID USER-DATA early|quiet: one boot from power-on to power-off
+  local i
   d=$WORK/$1; mkdir "$d"; : > "$d/early"; boots=$((boots+1)); on=$SECONDS
   printf 'instance-id: %s\nlocal-hostname: trial\npublic-keys:\n  - %s\n' "$3" "$(cat "$WORK/user.pub")" > "$d/meta-data"
   cloud-localds --vendor-data="$here/vendor-data.sh" "$d/seed.img" "$4" "$d/meta-data"
@@ -81,7 +82,7 @@ look() {      # TITLE KEYS-ON-DISK OFFERED ORDER SIGN-IN STATUS SCHEMA: compares
 }
 series() {    # NAME TITLE early|quiet: four first boots with the workaround of the issue. sshd and runcmd run side by side here, so who is
               # faster decides about port 22. That is counted, not checked.
-  local i closed=0 in=0 err=0 tries=
+  local i closed=0 in=0 err=0 dir=0 tries=
   for i in 1 2 3 4; do
     disk "$1-$i" "$IMAGE" qcow2
     boot "$1-$i" "$1-$i" "trial-$1-$i" "$u/issue-workaround.yaml" "$3"
@@ -89,10 +90,11 @@ series() {    # NAME TITLE early|quiet: four first boots with the workaround of 
     must "$1-$i: host keys on the disk" "$keys" ECDSA-384
     must "$1-$i: cloud-init schema" "$schema" "$empty"
     [ -n "$offer" ] || closed=$((closed+1)); [ $login = no ] || in=$((in+1)); [[ $status != error* ]] || err=$((err+1))
+    grep -q 'Missing privilege separation directory: /run/sshd' "$d/facts" && dir=$((dir+1))
     tries="$tries $(awk '/sshd: no hostkeys available/ {n = $1} END {print n + 0}' "$d/facts")"
     echo "seen $1-$i: port 22 offers ${offer:-nothing}, sign-in $login, cloud-init status $status, starts of sshd that failed without a host key: ${tries##* }"
   done
-  echo "| $2, 4 first boots | ECDSA-384 | nothing in $closed of 4 | sshd failed$tries times before the key was there | yes in $in of 4 | error in $err of 4 | $schema |" >> "$table"
+  echo "| $2, 4 first boots | ECDSA-384 | nothing in $closed of 4 | sshd failed$tries times before the key was there | yes in $in of 4 | error in $err of 4, sshd -t in runcmd misses /run/sshd in $dir of 4 | $schema |" >> "$table"
 }
 shared() { local n=0 k; for k in $(prints "$1"); do [[ " $(prints "$2") " == *" $k "* ]] && n=$((n+1)); done; echo $n; }   # keys that two boots have in common
 
@@ -121,6 +123,7 @@ look "workaround of the issue, second boot" ECDSA-384 ECDSA-384 before yes 'degr
 disk issue-used "$WORK/default.qcow2" qcow2
 boot issue-used issue-used trial-d "$u/issue-workaround.yaml" quiet
 look "workaround of the issue, image with host keys" "$normal" "" before no 'error*' "$empty"
+must "issue-used: times that ssh-keygen asks Overwrite (y/n)?" "$(grep -c 'Overwrite (y/n)?' "$d/facts")" 1
 must "issue-used: keys of the image that are still there" "$(shared default issue-used)" 3
 
 disk bootcmd "$IMAGE" qcow2
