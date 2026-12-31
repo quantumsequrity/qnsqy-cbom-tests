@@ -9,38 +9,45 @@
    tags: js,ssl,tls,pqc,discovery
  
  javascript:
-@@ -158,6 +158,13 @@
+@@ -158,6 +158,20 @@
            let data = "";
            for (let r = 0; r < 32; r++) {
              let header = readHex(conn, 5);
 +            let type = header.substring(0, 2);
-+            // TLS 1.3 encrypts everything after the ServerHello: count its bytes
++            // TLS 1.3 encrypts everything after the ServerHello, so only the length of a record tells
++            // what it is: a certificate is longer than 200 bytes, an alert has 19
 +            if (msgs[2] && (type == "14" || type == "17")) {
-+              msgs.encrypted = (msgs.encrypted || 0) + readHex(conn, num(header, 3, 2)).length / 2;
-+              if (msgs.encrypted > 200) break;
++              let size = num(header, 3, 2);
++              readHex(conn, size);
++              if (type == "17" && size == 19) msgs.accepted = false;
++              if (type == "17" && msgs.accepted !== undefined) break;
++              if (size > 200) {
++                msgs.accepted = true;
++                conn.SetTimeout(1);
++              }
 +              continue;
 +            }
              if (header.substring(0, 4) != "1603") break;
              data += readHex(conn, num(header, 3, 2));
              while (data.length >= 8 && data.length >= 8 + 2 * num(data, 1, 3)) {
-@@ -206,10 +213,13 @@
+@@ -206,10 +220,13 @@
            "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f", 2) +
          "11ec" + vec("00".repeat(1184) + X25519_SHARE, 2);
  
 -      // True when a TLS 1.3 server continues the handshake with only this signature scheme offered
 +      // True when a TLS 1.3 server continues the handshake with only this signature scheme offered.
-+      // Java, Mbed TLS and rustls send the ServerHello before they look for a certificate, so its length
-+      // decides: a certificate is longer than 200 bytes, an alert is not
++      // Java, Mbed TLS and rustls send the ServerHello before they choose a certificate, and Java sends
++      // the certificate before it looks at the curve: so a certificate has to come, and no alert after it
        function acceptsScheme(scheme) {
 -        let hello = handshake(clientHello(TLS13_SUITES, "001d0017001811ec", scheme, KEY_SHARES))[2];
 -        return !!hello && hello.substring(4, 68) != HRR && TLS13_SUITES.match(/.{4}/g).includes(serverSuite(hello));
 +        let msgs = handshake(clientHello(TLS13_SUITES, "001d0017001811ec", scheme, KEY_SHARES));
 +        let hello = msgs[2];
-+        return !!hello && hello.substring(4, 68) != HRR && TLS13_SUITES.match(/.{4}/g).includes(serverSuite(hello)) && msgs.encrypted > 200;
++        return !!hello && hello.substring(4, 68) != HRR && TLS13_SUITES.match(/.{4}/g).includes(serverSuite(hello)) && msgs.accepted === true;
        }
  
        let results = [];
-@@ -218,15 +228,22 @@
+@@ -218,15 +235,22 @@
        let hybrid = selectedGroup(handshake(clientHello(TLS13_SUITES, Object.keys(PQ_GROUPS).join(""), SIGALGS, "")));
        if (PQ_GROUPS[hybrid]) results.push("post-quantum:" + PQ_GROUPS[hybrid]);
  
