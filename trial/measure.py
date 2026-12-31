@@ -5,7 +5,7 @@ measure.py JOB NAME runs only the clients and servers whose name matches this re
 Between client and server stands a relay on localhost that keeps every byte, and the OpenSSL side prints its own trace. The two are read
 by two different readers (hello.py) and must say the same. A case without a trace is not a result.
 
-  BIN    folder with openssl-A, openssl-B, openssl-C: the same program with the three lists
+  BIN    folder with openssl-A, openssl-B, openssl-C, openssl-D: the same program with the four lists
   OUT    folder for JOB.jsonl and the traces
   TOOLS  folder with the clients that were built or downloaded for this trial
   ENGINE docker (or podman)

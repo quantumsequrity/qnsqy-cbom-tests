@@ -15,7 +15,8 @@ import tempfile
 
 import hello
 
-GROUPS = {"X25519": "X25519", "P-256": "ECP-256", "P-384": "ECP-384", "X448": "X448", "X25519MLKEM768": "X25519MLKEM768"}  # name for TLS: for "speed"
+GROUPS = {"X25519": "X25519", "P-256": "ECP-256", "P-384": "ECP-384", "X448": "X448", "X25519MLKEM768": "X25519MLKEM768",
+          "SecP384r1MLKEM1024": "SecP384r1MLKEM1024"}  # name for TLS: for "speed"
 ROUNDS, SECONDS = 3, 3
 
 

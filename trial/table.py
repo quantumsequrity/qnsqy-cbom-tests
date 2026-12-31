@@ -42,6 +42,8 @@ def label(row):
         return "%s (%s)" % (version, row["what"].replace("curl of ", ""))
     if re.search(r"windows|macos", row["who"]):
         return "%s (%s)" % (row["what"], version)
+    if row["what"].startswith(("-", "GODEBUG")):
+        return "%s with `%s`" % (version, row["what"])
     if ", ssl_ecdh_curve" in row["what"]:
         return version + " and " + row["what"].split(", ")[1]
     if row["who"] == "rustls-xh":
@@ -69,13 +71,13 @@ def grouped(rows, order, old):
     lines = {}
     for who in dict.fromkeys(c.name for c in cases.CLIENTS):
         for name in (who, who + "-tls1.2"):
-            three = [rows.get("client/%s/%s/%s" % (name, order, a)) for a in cases.LISTS]
-            if None in three or (three[0]["tls"] == "1.2") != old:
+            four = [rows.get("client/%s/%s/%s" % (name, order, a)) for a in cases.LISTS]
+            if None in four or (four[0]["tls"] == "1.2") != old:
                 continue
-            cells = tuple(answer(r, None if r is three[0] else three[0]) for r in three)
+            cells = tuple(answer(r, None if r is four[0] else four[0]) for r in four)
             if not old:
-                cells = (" + ".join(three[0]["shares"]) or "none",) + cells
-            lines.setdefault(cells, []).append(label(three[0]))
+                cells = (" + ".join(four[0]["shares"]) or "none",) + cells
+            lines.setdefault(cells, []).append(label(four[0]))
     return [["; ".join(names)] + list(cells) for cells, names in lines.items()]
 
 
@@ -96,18 +98,18 @@ def main(folder, expected):
     other = [case for case in planned if case in rows and not rows[case]["same"]]
     out = []
     say = out.append
-    say("# Three default group lists of OpenSSL: what clients and servers get\n")
+    say("# Four default group lists of OpenSSL: what clients and servers get\n")
     if os.environ.get("GITHUB_RUN_ID"):
         say("Run: %s/%s/actions/runs/%s\n" % tuple(os.environ[x] for x in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID")))
     say("Cases planned %d, measured %d. Bytes on the wire and trace of OpenSSL differ in %d. Handshakes that did not complete: %d.\n" % (
         len(planned), len(planned) - len(missing), len(differ), len(failed)))
     say(table(["", "Default list", "Where"], [[a, "`%s`" % cases.LISTS[a], where] for a, where in zip(cases.LISTS, (
-        "master at the base of the pull request, cc59d184", "[pull request 34804](https://github.com/openssl/openssl/pull/34804), 3acb3c4a",
-        "the proposal in its review, applied to 3acb3c4a"))]))
+        "master at the base of pull request 34804, cc59d184", "[pull request 34804](https://github.com/openssl/openssl/pull/34804), 3acb3c4a",
+        "the proposal in its review, applied to 3acb3c4a", "[pull request 34847](https://github.com/openssl/openssl/pull/34847), 3ba24f7d, which starts at the newer master 94d676fa"))]))
     say("`*` = a key share is sent, `/` = the next tuple. **Bold** = not the same as with list A. \"One more round trip\" = the server sent a HelloRetryRequest.\n")
-    say("## 1. Clients that talk to a server with list A, B or C\n")
+    say("## 1. Clients that talk to a server with list A, B, C or D\n")
     say("`openssl s_server` with its defaults. Between the groups of one tuple the order of the client counts.\n")
-    head = ["Clients", "Key shares they send", "A", "B", "C"]
+    head = ["Clients", "Key shares they send"] + list(cases.LISTS)
     say(table(head, grouped(rows, "client", False)))
     say("The same with `-serverpref`: the order of the server counts.\n")
     say(table(head, grouped(rows, "server", False)))
@@ -116,7 +118,7 @@ def main(folder, expected):
     say(table([head[0]] + head[2:], grouped(rows, "client", True)))
     say("The order of the server counts (`-serverpref`):\n")
     say(table([head[0]] + head[2:], grouped(rows, "server", True)))
-    say("## 3. A client with list A, B or C that talks to a server\n")
+    say("## 3. A client with list A, B, C or D that talks to a server\n")
     sizes = {a: sorted({(r["first"], " + ".join(r["shares"])) for r in rows.values() if r["case"].startswith("server/") and r["list"] == a and r["shares"]}) for a in cases.LISTS}
     for a in cases.LISTS:
         say("- %s: first message %s" % (a, "; ".join("%d bytes, key shares %s" % s for s in sizes[a])))
@@ -124,11 +126,11 @@ def main(folder, expected):
     lines = []
     for s in cases.SERVERS:
         for old in ("", "-tls1.2"):
-            three = [rows.get("server/%s/%s" % (s.name + old, a)) for a in cases.LISTS]
-            if None not in three:
-                lines.append([label(three[0]), "1.2 with `-tls1_2`" if old else three[0]["tls"] or "none"]
-                             + [answer(r, None if r is three[0] else three[0]) for r in three])
-    say(table(["Server", "TLS", "A", "B", "C"], lines))
+            four = [rows.get("server/%s/%s" % (s.name + old, a)) for a in cases.LISTS]
+            if None not in four:
+                lines.append([label(four[0]), "1.2 with `-tls1_2`" if old else four[0]["tls"] or "none"]
+                             + [answer(r, None if r is four[0] else four[0]) for r in four])
+    say(table(["Server", "TLS"] + list(cases.LISTS), lines))
     say("## 4. Work of the server for one key exchange, all on one machine\n")
     say("%s\n" % ", ".join(sorted({r["cpu"] for r in speed})))
     lines = []
@@ -159,9 +161,9 @@ def main(folder, expected):
         for case in some:
             print(word, case)
     builds = {r["build"] for r in speed}
-    print("SPEED lines: %d of %d" % (len(speed), 10))
+    print("SPEED lines: %d of %d" % (len(speed), 12))
     print("SUMMARY planned=%d measured=%d differ=%d" % (len(planned), len(planned) - len(missing), len(differ)))
-    if len(planned) != int(expected) or missing or differ or len(speed) != 10 or len(builds) != 2:
+    if len(planned) != int(expected) or missing or differ or len(speed) != 12 or len(builds) != 2:
         sys.exit("not a complete result")
 
 

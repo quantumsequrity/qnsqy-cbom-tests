@@ -1,5 +1,5 @@
 #!/bin/sh
-# The clients that no container of cases.py has, into FOLDER: tools.sh openssl-VERSION|libraries FOLDER
+# The clients that no container of cases.py has, into FOLDER: tools.sh openssl-VERSION|libraries|browsers FOLDER
 set -eu
 what=$1
 mkdir -p "$2"
@@ -11,7 +11,7 @@ cd "$work"
 get() { # address, SHA-256
     curl -fsSL --retry 5 --retry-all-errors -o archive.tar.gz "$1"
     echo "$2  archive.tar.gz" | sha256sum -c -
-    tar xzf archive.tar.gz
+    tar xf archive.tar.gz
 }
 checkout() { # repository, commit, folder
     git init -q "$3"
@@ -46,6 +46,11 @@ libraries)
     (cd rustls && cargo build -q --release --locked -p rustls-examples --bin tlsclient-mio)
     cp rustls/target/release/tlsclient-mio "$out/tlsclient-mio"
     echo "rustls 0.23.49" >"$out/tlsclient-mio.version"
+    ;;
+browsers) # the nightly build of 31 December 2026
+    get https://archive.mozilla.org/pub/firefox/nightly/2026/12/2026-12-31-09-44-19-mozilla-central/firefox-164.0a1.en-US.linux-x86_64.tar.xz \
+        66afd247d04d3bcef8f7c381a0277435f8700e6f81e0677c7548ab5584370934
+    mv firefox "$out/firefox-164"
     ;;
 esac
 cd "$out"

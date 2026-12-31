@@ -9,6 +9,7 @@ LISTS = {  # * = a key share is sent, ? = no error when it is unknown, / = the n
     "A": "?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072",
     "B": "?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ?*secp384r1:?X448:?secp521r1 / ?*X25519:?secp256r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072",
     "C": "?*X25519MLKEM768:?SecP256r1MLKEM768:?curveSM2MLKEM768 / ?*secp384r1:?X25519:?secp256r1:?X448:?secp521r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072",
+    "D": "?*X25519MLKEM768:?SecP256r1MLKEM768:?SecP384r1MLKEM1024:?curveSM2MLKEM768 / ?*X25519:?secp256r1:?X448:?secp384r1:?secp521r1 / ?curveSM2 / ?ffdhe2048:?ffdhe3072",
 }
 ORDERS = ("client", "server")  # whose order counts between groups of one tuple: the client's (default), or the server's (-serverpref)
 
@@ -92,9 +93,17 @@ client("mbedtls-3.6", "distributions", "alpine-3.25", "mbedTLS of Alpine 3.25", 
        "ssl_client2 server_name=localhost server_port={port} auth_mode=none")
 client("wolfssl", "distributions", "alpine-3.25", "wolfSSL of Alpine 3.25", "/tmp/client", "/tmp/client {port}")
 
+# Clients whose groups are set by hand: those that pull request 34847 is made for, and the groups of Firefox 164 (nsNSSIOLayer.cpp)
+for name, option in (("share-p384", "-groups *P-384:X25519:P-256"), ("share-mlkem1024", "-groups *SecP384r1MLKEM1024:X25519MLKEM768"),
+                     ("shares-firefox-164", "-groups *X25519MLKEM768:*P-384:*X25519:P-256:P-521"),
+                     ("tls1.2-p384-first", "-tls1_2 -groups P-384:X25519:P-256"), ("tls1.2-p521-first", "-tls1_2 -groups P-521:P-384:X25519:P-256")):
+    client(name, "distributions", "debian-13", option, "openssl version", REQUEST + "openssl" + S_CLIENT + " " + option.replace("*", "\\*"))
+
 # Programming languages
 for v in ("1.23.12", "1.24.13", "1.26.11", "1.26.12", "1.27.5"):
     client("go-" + v, "languages", "go-" + v, "Go", "/tmp/client", "/tmp/client {port} {old}", "1.2" if v.startswith("1.26") else None)
+client("go-1.27.5-tlsmlkem0", "languages", "go-1.27.5", "GODEBUG=tlsmlkem=0", "/tmp/client", "GODEBUG=tlsmlkem=0 /tmp/client {port}")
+client("go-1.27.5-no256ecc", "languages", "go-1.27.5", "GODEBUG=tlskex=no256ecc", "/tmp/client", "GODEBUG=tlskex=no256ecc /tmp/client {port}")
 for v in ("8", "11", "17", "21", "25.0.4", "25.0.5", "27"):
     client("java-" + v, "languages", "java-" + v, "Java", "java -cp /programs/classes Client", "java -cp /programs/classes Client {port} {old}",
            "1.2" if v in ("8", "11") else None)
@@ -115,6 +124,8 @@ client("rustls", "libraries", None, "rustls, its example client", "cat $TOOLS/tl
 # Browsers without a screen, each time with a new profile
 client("chrome", "browsers", None, "Chrome on Linux", "google-chrome --version", "sh $PROGRAMS/chrome.sh {port}")
 client("firefox", "browsers", None, "Firefox on Linux", "firefox --version 2>/dev/null | grep Firefox", "sh $PROGRAMS/firefox.sh {port}")
+client("firefox-164", "browsers", None, "Firefox nightly on Linux", "$TOOLS/firefox-164/firefox --version 2>/dev/null | grep Firefox",
+       "FIREFOX=$TOOLS/firefox-164/firefox sh $PROGRAMS/firefox.sh {port}")
 
 # The TLS of the operating systems. Windows twice: with the order of curves that GitHub's image has, and with the default that Microsoft
 # documents; programs/windows-default.ps1 shows the first and sets the second between the two jobs.
@@ -146,6 +157,8 @@ server("nginx-openssl-3.0", "servers", "nginx-1.28.0", "nginx", NGINX[0], NGINX[
 server("nginx-openssl-3.5", "servers", "nginx-1.30.9", "nginx", NGINX[0], NGINX[1] % "")
 server("nginx-only-p384", "servers", "nginx-1.28.0", "nginx, ssl_ecdh_curve secp384r1", NGINX[0], NGINX[1] % "ssl_ecdh_curve secp384r1;")
 server("nginx-without-p384", "servers", "nginx-1.28.0", "nginx, ssl_ecdh_curve X25519:prime256v1", NGINX[0], NGINX[1] % "ssl_ecdh_curve X25519:prime256v1;")
+server("nginx-only-384-bit", "servers", "nginx-1.30.9", "nginx, ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1", NGINX[0],
+       NGINX[1] % "ssl_ecdh_curve SecP384r1MLKEM1024:secp384r1;")
 for v, ssl in (("2.4.65", "3.0"), ("2.4.72", "3.5")):
     server("httpd-openssl-" + ssl, "servers", "httpd-" + v, "Apache httpd", "httpd -v | head -1; dpkg-query -W -f '${Package} ${Version}\n' 'libssl3*'",
            "sed 's/PORT/{port}/' /conf/httpd.conf > /tmp/httpd.conf && exec httpd -D FOREGROUND -f /tmp/httpd.conf")

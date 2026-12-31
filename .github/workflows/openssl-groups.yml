@@ -11,7 +11,7 @@ defaults:
   run:
     shell: bash
 env:
-  PLANNED: 624
+  PLANNED: 904
 jobs:
   build-linux:
     runs-on: ubuntu-24.04
@@ -62,7 +62,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: openssl-linux, path: bin }
       - name: Clients that no container has
-        if: matrix.job == 'libraries' || startsWith(matrix.job, 'openssl-')
+        if: matrix.job == 'libraries' || matrix.job == 'browsers' || startsWith(matrix.job, 'openssl-')
         run: sh trial/tools.sh ${{ matrix.job }} tools
       - name: Java programs
         if: matrix.job == 'languages' || matrix.job == 'servers'
