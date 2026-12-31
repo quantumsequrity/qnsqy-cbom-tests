@@ -681,3 +681,36 @@ fn the_end_of_a_hash_function_is_a_stage_of_its_own() {
     assert_eq!(Stage::Hashes.id(), "hash-functions");
     assert!(Stage::Hashes.title().contains("2030"));
 }
+
+#[test]
+fn what_nist_deprecates_today_comes_first_in_its_stage() {
+    let mut inv = Inventory::new(10);
+    for (name, at) in [
+        // More places than the curve has.
+        ("ECDSA-P-384", "a"),
+        ("ECDSA-P-384", "b"),
+        ("ECDSA-P-256", "c"),
+        ("FFDHE-modp3072", "d"),
+        ("FFDHE-modp3072", "e"),
+        ("ECDH-P-256", "f"),
+        ("MD5", "g"),
+    ] {
+        algorithm(&mut inv, crate::knowledge::names::parse(name).unwrap(), at);
+    }
+    let made = plan(inv);
+    let steps: Vec<(&str, Stage)> = made
+        .steps
+        .iter()
+        .map(|step| (step.name.as_str(), step.stage))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            ("MD5", Stage::Today),
+            ("ECDH-P-256", Stage::Secrecy),
+            ("FFDHE-modp3072", Stage::Secrecy),
+            ("ECDSA-P-256", Stage::Signatures),
+            ("ECDSA-P-384", Stage::Signatures),
+        ]
+    );
+}
