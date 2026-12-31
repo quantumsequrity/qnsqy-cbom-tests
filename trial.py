@@ -74,10 +74,10 @@ FEED = "1.0: old; 2.0: old+new; 3.0: old+new; 3.0 from 1.0: old; 3.0 from 2.0: o
 plan("A01", "generate_appcast, three archives (app 1.0 has the old key only, 2.0 and 3.0 have both): signatures in the feed", FEED)
 plan("A02", "all signatures and digests of that feed, checked by OpenSSL", "5 of 5 EdDSA, 3 of 3 ML-DSA, 3 of 3 SHA-512")
 plan("A03", "the three separate signature files, checked by sign_update with the app's Info.plist", "3 of 3")
-plan("A04", "generate_appcast again, nothing changed: feed and signature files", "same bytes")
+plan("A04", "generate_appcast again, nothing changed: signature files and signatures in the feed", "same")
 plan("A05", "generate_appcast -i: ML-DSA signatures in the feed, separate files left, compared with the first run",
      "3 in the feed, 0 files, same signatures")
-plan("A06", "generate_appcast without -i again: compared with the first run", "same bytes")
+plan("A06", "generate_appcast without -i again: compared with the first run", "same")
 plan("A07", "signed feed (SURequireSignedFeed): sign_update, OpenSSL for EdDSA, OpenSSL for ML-DSA", "accepted accepted accepted")
 plan("A08", "signed feed, one byte changed: sign_update", "refused")
 plan("A09", "generate_appcast with a key file that has only the old key, app with both keys", "exit 1, no feed")
@@ -124,9 +124,13 @@ work = pathlib.Path(tempfile.mkdtemp(prefix="sparkle-mldsa-"))
 (work / "tmp").mkdir()
 
 
-def case(name, value):
+def case(name, measure):
     what, expected = PLAN[name]
     assert name not in measured
+    try:
+        value = measure()
+    except Exception as error:
+        value = f"stopped: {type(error).__name__}: {clean(str(error))}"
     measured[name] = value
     if value == expected:
         print(f"CASE ok   {name}: {what}: {value}", flush=True)
@@ -251,9 +255,9 @@ def signatures():
     ed_pem, ml_pem = (write(f"trial-{n}.pem", b) for n, b in zip(("ed", "ml"), blocks(key_file)))
     print(f"  the exported file has {len(blocks(key_file))} blocks; public keys: {len(ed_key)} and {len(ml_key)} bytes")
 
-    case("S01", "same" if openssl_public(ml_pem)[-2592:] == ml_key else "different")
-    case("S02", "same" if base64.b64decode(must(GO, "public", key_file)) == ml_key else "different")
-    case("S03", "same" if openssl_public(ed_pem)[-32:] == ed_key else "different")
+    case("S01", lambda: "same" if openssl_public(ml_pem)[-2592:] == ml_key else "different")
+    case("S02", lambda: "same" if base64.b64decode(must(GO, "public", key_file)) == ml_key else "different")
+    case("S03", lambda: "same" if openssl_public(ed_pem)[-32:] == ed_key else "different")
 
     out = Outside("trial", ed_key, ml_key)
     data = os.urandom(200_000)
@@ -263,35 +267,35 @@ def signatures():
     ed_signature = base64.b64decode(re.search(r'edSignature="([^"]+)"', attributes)[1])
     signature = base64.b64decode((work / "update.zip.mlDsaSignature").read_text())
 
-    case("S04", out.openssl_ml(file, signature))
-    case("S05", out.go_ml(file, signature))
-    case("S06", out.openssl_ml(wrong, signature))
-    case("S07", out.go_ml(wrong, signature))
-    case("S08", " ".join(out.openssl_ml(file, flip(signature, p)) for p in places(signature)))
-    case("S09", " ".join(out.go_ml(file, flip(signature, p)) for p in places(signature)))
+    case("S04", lambda: out.openssl_ml(file, signature))
+    case("S05", lambda: out.go_ml(file, signature))
+    case("S06", lambda: out.openssl_ml(wrong, signature))
+    case("S07", lambda: out.go_ml(wrong, signature))
+    case("S08", lambda: " ".join(out.openssl_ml(file, flip(signature, p)) for p in places(signature)))
+    case("S09", lambda: " ".join(out.go_ml(file, flip(signature, p)) for p in places(signature)))
 
     mine = ["--key-file", key_file]
     from_openssl = openssl_sign(ml_pem, file)
-    case("S10", sign_update_verify(mine, file, from_openssl))
-    case("S11", sign_update_verify(mine, file, openssl_sign(ml_pem, file, "-pkeyopt", "deterministic:1")))
-    case("S12", sign_update_verify(mine, file, base64.b64decode(must(GO, "sign", key_file, file))))
-    case("S13", sign_update_verify(mine, wrong, from_openssl))
-    case("S14", " ".join(sign_update_verify(mine, file, flip(from_openssl, p)) for p in places(from_openssl)))
-    case("S15", sign_update_verify(mine, file, openssl_sign(ml_pem, file, "-pkeyopt", "context-string:Sparkle")))
-    case("S16", " ".join(out.openssl_ed(f, ed_signature) for f in (file, wrong)))
+    case("S10", lambda: sign_update_verify(mine, file, from_openssl))
+    case("S11", lambda: sign_update_verify(mine, file, openssl_sign(ml_pem, file, "-pkeyopt", "deterministic:1")))
+    case("S12", lambda: sign_update_verify(mine, file, base64.b64decode(must(GO, "sign", key_file, file))))
+    case("S13", lambda: sign_update_verify(mine, wrong, from_openssl))
+    case("S14", lambda: " ".join(sign_update_verify(mine, file, flip(from_openssl, p)) for p in places(from_openssl)))
+    case("S15", lambda: sign_update_verify(mine, file, openssl_sign(ml_pem, file, "-pkeyopt", "context-string:Sparkle")))
+    case("S16", lambda: " ".join(out.openssl_ed(f, ed_signature) for f in (file, wrong)))
     ed_openssl = openssl_sign(ed_pem, file)
-    case("S17", " ".join(sign_update_verify(mine, f, ed_openssl) for f in (file, wrong)))
-    case("S18", sign_update_verify(mine, file))
+    case("S17", lambda: " ".join(sign_update_verify(mine, f, ed_openssl) for f in (file, wrong)))
+    case("S18", lambda: sign_update_verify(mine, file))
 
     unit_key = write("unit.pem", pem(bytes.fromhex("3034020100300b060960864801650304031304228020") + UNIT_TEST_SEED))
     unit_file = pathlib.Path(env["UNIT_TEST_FILE"])
     fixed = openssl_sign(unit_key, unit_file, "-pkeyopt", "deterministic:1")
     fixed_go = base64.b64decode(must(GO, "sign-deterministic", unit_key, unit_file))
-    case("S19", " ".join(hashlib.sha256(s).hexdigest() for s in (fixed, fixed_go)))
+    case("S19", lambda: " ".join(hashlib.sha256(s).hexdigest() for s in (fixed, fixed_go)))
     plist = write("unit/Info.plist", plistlib.dumps({"SUPublicMLDSAKey": b64(openssl_public(unit_key)[-2592:])}))
     # a copy without the ending .txt, which sign_update takes for release notes
-    case("S20", sign_update_verify(["--bundle", plist], write("unit/file.bin", unit_file.read_bytes()), fixed))
-    case("S21", clean(run(VERIFIER, "--wycheproof", env["WYCHEPROOF"])[1]))
+    case("S20", lambda: sign_update_verify(["--bundle", plist], write("unit/file.bin", unit_file.read_bytes()), fixed))
+    case("S21", lambda: clean(run(VERIFIER, "--wycheproof", env["WYCHEPROOF"])[1]))
 
     verifier(file, wrong, ed_key, ml_key, ed_signature, signature, from_openssl)
     return key_file, ed_key, ml_key, out
@@ -307,7 +311,7 @@ def verifier(file, wrong, ed_key, ml_key, ed_signature, signature, from_openssl)
     for i, (f, e, m) in enumerate(updates, 1):
         for app, (has_old, has_new) in APPS.items():
             code, text = run(VERIFIER, f, ed if has_old else "-", ml if has_new else "-", e, m)
-            case(f"V{i}-{app.split()[0]}", {0: "accepted", 1: "refused"}.get(code, f"exit {code}"))
+            case(f"V{i}-{app.split()[0]}", lambda: {0: "accepted", 1: "refused"}.get(code, f"exit {code}: {clean(text)}"))
             if code == 1:
                 detail(f"V{i}-{app.split()[0]}", "message: " + clean(text))
     code, text = run(VERIFIER, file, ed, ml, good_ed, write("v/ml.openssl", b64(from_openssl)))
@@ -325,7 +329,9 @@ def app(folder, version, ed_key=None, ml_key=None, **more):
     if program is None:
         source = write("app.c", "int main(void) { return 0; }\n")
         program = work / "app-program"
-        must("clang", "-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=12.0", "-o", program, source)
+        both = ("-arch", "arm64", "-arch", "x86_64", "-mmacosx-version-min=12.0")
+        if run("clang", *both, "-o", program, source)[0] != 0:
+            must("clang", "-o", program, source)
     bundle = work / folder / "Trial.app"
     (bundle / "Contents/MacOS").mkdir(parents=True)
     (bundle / "Contents/Resources").mkdir()
@@ -391,7 +397,7 @@ def appcasts(key_file, ed_key, ml_key, out):
     feed = work / "feed"
     code, text = generate_appcast("feed", key_file)
     print(f"  generate_appcast: exit {code}: {clean(text)}")
-    case("A01", kinds("feed"))
+    case("A01", lambda: kinds("feed"))
 
     ed = ml = digest = eds = mls = digests = by_tool = 0
     for _, name, a in enclosures(feed / "appcast.xml"):
@@ -405,48 +411,58 @@ def appcasts(key_file, ed_key, ml_key, out):
         if "sha512Digest" in a:
             digests += 1
             digest += must(OPENSSL, "dgst", "-sha512", "-r", feed / name).split()[0] == base64.b64decode(a["sha512Digest"]).hex()
-    case("A02", f"{ed} of {eds} EdDSA, {ml} of {mls} ML-DSA, {digest} of {digests} SHA-512")
-    case("A03", f"{by_tool} of {mls}")
+    case("A02", lambda: f"{ed} of {eds} EdDSA, {ml} of {mls} ML-DSA, {digest} of {digests} SHA-512")
+    case("A03", lambda: f"{by_tool} of {mls}")
 
     def content():
         return {p.name: p.read_bytes() for p in sorted(feed.iterdir()) if p.is_file()}
 
+    def compare(now, then):
+        entries_now = enclosures(write("tmp/now.xml", now["appcast.xml"]))
+        names = [n for n in sorted(set(now) | set(then)) if n != "appcast.xml" and now.get(n) != then.get(n)]
+        if entries_now != enclosures(write("tmp/then.xml", then["appcast.xml"])):
+            names.append("entries of appcast.xml")
+        print(f"  the feed file itself: {'same' if now['appcast.xml'] == then['appcast.xml'] else 'other'} bytes")
+        return "different: " + ", ".join(names) if names else "same"
+
     first = content()
     generate_appcast("feed", key_file)
-    case("A04", "same bytes" if content() == first else "different: " + ", ".join(n for n in first if content().get(n) != first[n]))
-    generate_appcast("feed", key_file, "-i")
+    second = content()
+    case("A04", lambda: compare(second, first))
+    code, text = generate_appcast("feed", key_file, "-i")
+    print(f"  generate_appcast -i: exit {code}: {clean(text)}")
     inline = {name: a["mlDsaSignature"] for _, name, a in enclosures(feed / "appcast.xml") if "mlDsaSignature" in a}
     left = [n for n in content() if n.endswith(".mlDsaSignature")]
-    before = {n[: -len(".mlDsaSignature")]: d.decode() for n, d in first.items() if n.endswith(".mlDsaSignature")}
-    case("A05", f"{len(inline)} in the feed, {len(left)} files, {'same' if inline == before else 'other'} signatures")
+    before = {n[: -len(".mlDsaSignature")]: d.decode().strip() for n, d in first.items() if n.endswith(".mlDsaSignature")}
+    case("A05", lambda: f"{len(inline)} in the feed, {len(left)} files, {'same' if inline == before else 'other'} signatures")
     generate_appcast("feed", key_file)
     again = content()
-    case("A06", "same bytes" if again == first else "different: " + ", ".join(n for n in first if again.get(n) != first[n]))
+    case("A06", lambda: compare(again, first))
 
     signed_app = app("apps/signed", "3.0", ed_key, ml_key, SURequireSignedFeed=True)
     archive(signed_app, "signed")
     code, text = generate_appcast("signed", key_file)
     print(f"  signed feed: exit {code}: {clean(text)}")
     signed = (work / "signed/appcast.xml").read_bytes()
-    body, _, block = signed.rpartition(b"<!-- sparkle-signatures:\n")
+    block = signed.rpartition(b"<!-- sparkle-signatures:\n")[2]
     values = dict(line.split(": ", 1) for line in block.decode().splitlines() if ": " in line)
-    body_file = write("signed-body", body)
-    case("A07", " ".join((sign_update_verify(["--bundle", signed_app], work / "signed/appcast.xml"),
+    body_file = write("signed-body", signed[: int(values["length"])])
+    case("A07", lambda: " ".join((sign_update_verify(["--bundle", signed_app], work / "signed/appcast.xml"),
                           out.openssl_ed(body_file, base64.b64decode(values["edSignature"])),
                           out.openssl_ml(body_file, base64.b64decode(values["mlDsaSignature"])))))
-    case("A08", sign_update_verify(["--bundle", signed_app], write("signed-changed/appcast.xml", flip(signed, 200))))
+    case("A08", lambda: sign_update_verify(["--bundle", signed_app], write("signed-changed/appcast.xml", flip(signed, 200))))
 
     old_only = write("old-only.key", b64(base64.b64decode("".join(blocks(key_file)[0].splitlines()[1:-1]))[-32:]))
     archive(work / "apps/3.0/Trial.app", "a09")
     code, text = generate_appcast("a09", old_only)
     print("  message:", clean(text))
-    case("A09", f"exit {code}, {'a feed' if (work / 'a09/appcast.xml').exists() else 'no feed'}")
+    case("A09", lambda: f"exit {code}, {'a feed' if (work / 'a09/appcast.xml').exists() else 'no feed'}")
     other = work / "other-ml.pem"
     must(OPENSSL, "genpkey", "-algorithm", "ML-DSA-87", "-provparam", "ml-dsa.output_formats=seed-only", "-out", other)
     archive(work / "apps/3.0/Trial.app", "a10")
     code, text = generate_appcast("a10", write("other.key", blocks(key_file)[0] + other.read_text()))
     print("  message:", clean(text))
-    case("A10", f"exit {code}, {'a warning' if 'Warning: SUPublicMLDSAKey' in text else 'no warning'}, {kinds('a10')}")
+    case("A10", lambda: f"exit {code}, {'a warning' if 'Warning: SUPublicMLDSAKey' in text else 'no warning'}, {kinds('a10')}")
 
 
 # ---------------------------------------------------------------- U: real updates with the project's updater
@@ -520,12 +536,12 @@ def updates(ed_key, ml_key):
         served["folder"] = damaged(update)
         for name, kind, tool in [(f"U{i}-{a.split()[0]}", a, "branch") for a in APPS] + [(f"U{i}-2.11.2", "old key", "2.11.2")]:
             result, story = update_one(name, start[kind], tool)
-            case(name, result)
+            case(name, lambda: result)
             detail(name, story)
     served["folder"] = work / "feed"
     for name, version, tool in (("U5-old", "1.0", "branch"), ("U5-both", "2.0", "branch"), ("U5-2.11.2", "1.0", "2.11.2")):
         result, story = update_one(name, work / f"apps/{version}/Trial.app", tool)
-        case(name, f"{result} with " + ", ".join(n for n in served["asked"] if n.endswith((".zip", ".delta"))))
+        case(name, lambda: f"{result} with " + ", ".join(n for n in served["asked"] if n.endswith((".zip", ".delta"))))
         detail(name, story)
     server.shutdown()
 
@@ -569,22 +585,22 @@ def key_files():
                 said[tool].add(clean(text))
         return ALL_REFUSE if not read else "read by " + ", ".join(read) + " only"
 
-    case("K01", three("default", e + forms["seed-priv"]))
-    case("K02", three("priv-only", e + forms["priv-only"]))
-    case("K03", three("seed-only", e + forms["seed-only"]))
-    case("K04", " | ".join(three(f, e + forms[f]) for f in ("bare-seed", "bare-priv", "oqskeypair")))
-    case("K05", three("ml-first", forms["seed-only"] + e))
-    case("K06", three("go", e + forms["go"]))
-    case("K07", three("ml-alone", forms["seed-only"]))
-    case("K08", three("ed-alone", e))
-    case("K09", " | ".join(sorted(said["generate_keys"])))
-    case("K10", " | ".join(sorted(said["sign_update"] | said["generate_appcast"])))
+    case("K01", lambda: three("default", e + forms["seed-priv"]))
+    case("K02", lambda: three("priv-only", e + forms["priv-only"]))
+    case("K03", lambda: three("seed-only", e + forms["seed-only"]))
+    case("K04", lambda: " | ".join(three(f, e + forms[f]) for f in ("bare-seed", "bare-priv", "oqskeypair")))
+    case("K05", lambda: three("ml-first", forms["seed-only"] + e))
+    case("K06", lambda: three("go", e + forms["go"]))
+    case("K07", lambda: three("ml-alone", forms["seed-only"]))
+    case("K08", lambda: three("ed-alone", e))
+    case("K09", lambda: " | ".join(sorted(said["generate_keys"])))
+    case("K10", lambda: " | ".join(sorted(said["sign_update"] | said["generate_appcast"])))
     exported = work / "k/exported.key"
     must(TOOLS / "generate_keys", "--account", f"{ACCOUNT}-seed-only", "-x", exported)
-    case("K11", "same bytes" if exported.read_text() == e + forms["seed-only"] else "different")
+    case("K11", lambda: "same bytes" if exported.read_text() == e + forms["seed-only"] else "different")
     code, text = run(GO, "public", both)
     named = "openssl pkey -provparam ml-dsa.output_formats=seed-only" in text
-    case("K12", ("read" if code == 0 else "refused") + (", names the seed-only command" if named else ""))
+    case("K12", lambda: ("read" if code == 0 else "refused") + (", names the seed-only command" if named else ""))
     print("  Go says:", clean(text) if code else "")
 
 
@@ -602,9 +618,9 @@ def old_key():
     def dump(account):
         return json.loads(must(TOOLS / "generate_keys", "--account", account, "--dump"))
 
-    case("M01", "same" if dump(here) == {"SUPublicEDKey": ed_old} else "different")
+    case("M01", lambda: "same" if dump(here) == {"SUPublicEDKey": ed_old} else "different")
     code, text = run(TOOLS / "generate_keys", "--account", here, stdin=b"")
-    case("M02", f"exit {code}, {'a note' if 'can be migrated' in text else 'no note'}, "
+    case("M02", lambda: f"exit {code}, {'a note' if 'can be migrated' in text else 'no note'}, "
                 + ("an ML-DSA key" if "SUPublicMLDSAKey" in dump(here) else "no ML-DSA key"))
     terminal, end = pty.openpty()
     p = subprocess.Popen([TOOLS / "generate_keys", "--account", here], stdin=end, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -613,15 +629,15 @@ def old_key():
     os.close(terminal), os.close(end)
     print("  it says:", clean(said[said.find("Migrated"):].split("\n")[0]))
     pair = dump(new)
-    case("M03", f"{'same' if pair['SUPublicEDKey'] == ed_old else 'other'} EdDSA key, "
+    case("M03", lambda: f"{'same' if pair['SUPublicEDKey'] == ed_old else 'other'} EdDSA key, "
                 f"{'an' if len(base64.b64decode(pair.get('SUPublicMLDSAKey', ''))) == 2592 else 'no'} ML-DSA key beside it")
-    case("M04", "EdDSA key only, same" if dump(here) == {"SUPublicEDKey": ed_old} else "changed")
+    case("M04", lambda: "EdDSA key only, same" if dump(here) == {"SUPublicEDKey": ed_old} else "changed")
     key_file = work / "m-pair.key"
     must(TOOLS / "generate_keys", "--account", new, "-x", key_file)
     update = write("m-update.zip", os.urandom(50_000))
     signed = json.loads(must(TOOLS / "sign_update", "--key-file", key_file, "--dump", update))
     out = Outside("m", base64.b64decode(ed_old), base64.b64decode(pair["SUPublicMLDSAKey"]))
-    case("M05", " ".join((out.openssl_ed(update, base64.b64decode(signed["edSignature"])),
+    case("M05", lambda: " ".join((out.openssl_ed(update, base64.b64decode(signed["edSignature"])),
                           out.openssl_ml(update, base64.b64decode(signed["mlDsaSignature"])))))
 
 

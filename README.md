@@ -8,7 +8,7 @@
 - U: real updates of small throw-away apps from a server on 127.0.0.1, also with the updater of release 2.11.2.
 - K: private key files in the forms that OpenSSL 3.5 writes, read by all three tools, with the exact message.
 - M: a key made by release 2.11.2, taken over by the new `generate_keys`.
-- The unit tests and UI tests of the branch, counted.
+- The unit tests and UI tests of the branch, counted, on macOS 26 and on macOS 15 (Intel).
 
 `trial.py` holds the plan: each case and its expected result stand in the file before anything runs. The log has one line for each case and ends with `SUMMARY planned=N measured=N differ=N`; the job is red if a case differs or is missing. The keys are made inside the job, are never printed and are gone with it. The only fixed seed is the public one of the project's [unit test](https://github.com/sparkle-project/Sparkle/blob/c30838a37ad91a252aaba1f174c84fbcc0e5fde6/Tests/SUSignatureVerifierTest.m#L34).
 
