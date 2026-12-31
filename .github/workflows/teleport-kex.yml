@@ -1,0 +1,139 @@
+# teleport-kex.yml
+#
+# The question: which SSH key exchange does Teleport take as it comes, and which one with the list
+# that its own config reference calls "Default key exchange algorithms (KEX) for SSH"?
+#
+# To run it: copy this file to .github/workflows/ of any repository on GitHub, press "Run workflow".
+# It needs no secrets and changes nothing.
+#
+# It starts Teleport three times on GitHub's machine: without a list, with the documented list, and
+# with that list plus one line, mlkem768x25519-sha256. Each time an SSH client of Debian 13 connects
+# to Teleport's SSH service on port 3022. The client has no account there and is sent away at the end.
+# That does not matter: the key exchange comes before the sign-in.
+#
+# Every line "ok" or "BAD" is one check. One BAD line, or a check that was not reached, makes the run red.
+name: teleport-kex
+on:
+  push:
+    branches: [teleport-kex]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  kex:
+    name: Teleport ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 19.1.0   # the newest open-source package on 31 December 2026
+            sha256: c21a7946de89ac9aba8f20cff6ad1ad8c250ef385dfdc93fc18615c12480c0cb
+          - version: 19.0.2   # the newest one whose source is public (tag v19.0.2)
+            sha256: ff0911ff371d5ea7f8d462a5241bc8a2ebc71e7ead4e93b9ddcdead9c26226e3
+    env:
+      VERSION: ${{ matrix.version }}
+      SHA256: ${{ matrix.sha256 }}
+      DOCS: 1283425b60ec5f60d509ba4c791183d452923ff7   # gravitational/teleport, branch master on 31 December 2026
+      DEBIAN: debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Teleport, the open-source package, checked against its SHA-256
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o teleport.tar.gz "https://cdn.teleport.dev/teleport-v$VERSION-linux-amd64-bin.tar.gz"
+          echo "$SHA256  teleport.tar.gz" | sha256sum -c
+          tar xzf teleport.tar.gz && rm teleport.tar.gz
+          teleport/teleport version
+
+      - name: An SSH client that knows the hybrid (OpenSSH 9.9 or newer, this machine has 9.6)
+        run: |
+          printf 'FROM %s\nRUN apt-get update -qq && apt-get install -y -qq --no-install-recommends openssh-client > /dev/null\n' "$DEBIAN" | docker build -q -t ssh-client -
+          docker run --rm ssh-client ssh -V
+          docker run --rm ssh-client ssh -Q kex | grep -x mlkem768x25519-sha256
+
+      - name: The list of the config reference, word for word, and the same list with the missing line
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o reference.yaml "https://raw.githubusercontent.com/gravitational/teleport/$DOCS/docs/pages/includes/config-reference/auth-service.yaml"
+          grep -n -B2 '^  kex_algos:$' reference.yaml
+          sed -n '/^  kex_algos:$/,/^$/p' reference.yaml > documented.yaml
+          sed -n '/^  ciphers:$/,/^$/p' reference.yaml > ciphers.yaml
+          sed 's/^    - curve25519-sha256$/    - mlkem768x25519-sha256\n&/' documented.yaml > changed.yaml
+          echo "documented:"; cat documented.yaml
+          echo "with the missing line:"; cat changed.yaml
+          [ "$(grep -c '^    - ' documented.yaml)" = 6 ] && [ "$(grep -c '^    - ' changed.yaml)" = 7 ]
+
+      - name: Teleport without a list, with the documented list, and with the missing line
+        run: |
+          set +e
+          cd "$RUNNER_TEMP"
+          planned=17; n=0; bad=0
+          hybrid=mlkem768x25519-sha256
+          old=curve25519-sha256
+          refused="no matching key exchange method found"
+
+          must() {      # WHAT GOT EXPECTED: one check
+            n=$((n+1))
+            if [ "$2" = "$3" ]; then echo "ok   $1: $2"; else bad=$((bad+1)); echo "BAD  $1: '$2' instead of '$3'"; fi
+          }
+          names() { sed -n 's/^    - //p' "$1" | paste -sd,; }       # the entries of a list in a file, on one line
+          sorted() { tr , '\n' | sort | paste -sd,; }
+          listens() { (exec 3<> /dev/tcp/127.0.0.1/3022) 2> /dev/null; }
+          answers() { [ "$(timeout 3 bash -c 'exec 3<> /dev/tcp/127.0.0.1/3022; printf "SSH-2.0-wait\r\n" >&3; head -c 4 <&3' 2> /dev/null)" = SSH- ]; }
+
+          start() {     # NAME: Teleport's own starting configuration (auth, proxy and SSH service in one process), plus the list in NAME.yaml
+            if listens; then echo "something else is on port 3022 already"; exit 1; fi
+            mkdir "$1"
+            teleport/teleport configure --cluster-name=try.example.com --data-dir="$PWD/$1/data" --output=stdout > "$1/teleport.yaml"
+            if [ -f "$1.yaml" ]; then sed -i "/^teleport:\$/r $1.yaml" "$1/teleport.yaml"; fi
+            must "$1: list in the configuration" "$(sed -n '/^  kex_algos:$/,/^$/p' "$1/teleport.yaml" | names -)" "$([ -f "$1.yaml" ] && names "$1.yaml")"
+            must "$1: Teleport accepts the configuration" "$(teleport/teleport configure --test "$1/teleport.yaml" 2>&1 | cut -d' ' -f1)" OK
+            sudo teleport/teleport start --config="$1/teleport.yaml" > "$1/log" 2>&1 &
+            for i in $(seq 90); do answers && return; sleep 1; done
+            echo "Teleport does not answer on port 3022 after 90 tries, the end of its log:"; tail -n 40 "$1/log"; exit 1
+          }
+          stop() {
+            sudo pkill -x teleport
+            for i in $(seq 60); do pgrep -x teleport > /dev/null || listens || return; sleep 1; done
+            echo "Teleport does not stop"; exit 1
+          }
+
+          client() { docker run --rm --network host ssh-client ssh -vv -p 3022 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=20 "$@" root@127.0.0.1 true 2>&1 | tr -d '\r'; }
+          offer() { sed -n "/peer server KEXINIT proposal/,/^debug2: MACs stoc/s/^debug2: $1: //p" "$2" | sed 's/,kex-strict-s-v00@openssh.com//'; }
+          taken() { grep -v 'kex: algorithm: (no match)' "$1" | sed -n 's/^debug1: kex: algorithm: //p; s/^Unable to negotiate with .*: \(no matching key exchange method found\)\..*/\1/p' | head -n 1; }
+
+          try() {       # NAME, what a client gets as it comes, what a client gets that knows only the hybrid
+            echo "== $1"
+            start "$1"
+            client > "$1/client.txt"
+            client -o KexAlgorithms=$hybrid > "$1/hybrid-only.txt"
+            echo "     Teleport offers: $(offer 'KEX algorithms' "$1/client.txt")"
+            must "$1: key exchange with a client as it comes" "$(taken "$1/client.txt")" "$2"
+            must "$1: that key exchange was finished" "$(grep -c 'SSH2_MSG_NEWKEYS received' "$1/client.txt")" 1
+            must "$1: key exchange with a client that knows only the hybrid" "$(taken "$1/hybrid-only.txt")" "$3"
+            stop
+          }
+          try default    $hybrid $hybrid
+          try documented $old    "$refused"     # the control: a client that knows only the hybrid has to be refused here
+          try changed    $hybrid $hybrid
+
+          echo "== the lists as a whole"
+          must "the documented list is the default without its first entry" "$hybrid,$(names documented.yaml)" "$(offer 'KEX algorithms' default/client.txt)"
+          must "the documented ciphers are the default ones, in any order" "$(names ciphers.yaml | sorted)" "$(offer 'ciphers ctos' default/client.txt | sorted)"
+          echo "     order in the docs: $(names ciphers.yaml)"
+          echo "     order in Teleport: $(offer 'ciphers ctos' default/client.txt)"
+          echo "planned $planned, measured $n, BAD $bad"
+          [ $n = $planned ] && [ $bad = 0 ]
+
+      - name: What Teleport and the client wrote
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          for c in default documented changed; do
+            echo "== $c"
+            grep -hE 'SSH Service is starting|ERRO' "$c/log" | head -n 5
+            grep -hE 'remote software version|kex: algorithm|Unable to negotiate|NEWKEYS received' "$c/client.txt" "$c/hybrid-only.txt"
+          done
