@@ -29,8 +29,14 @@ jobs:
       - name: The three files are valid
         shell: pwsh
         run: |
-          winget validate --manifest $env:FOLDER --disable-interactivity
-          if ($LASTEXITCODE -ne 0) { Write-Output "exit code $LASTEXITCODE"; exit 1 }
+          # This machine's version of the package manager is older than the newest form of these files (1.28.0),
+          # so it warns about the first line of each file. Any other word is a failure.
+          $out = winget validate --manifest $env:FOLDER --disable-interactivity
+          $code = $LASTEXITCODE
+          $out | Write-Output
+          $other = $out | Where-Object { $_.Trim() -and $_ -notmatch 'schema header URL does not match' -and $_ -notmatch 'Manifest validation succeeded' }
+          if (($code -ne 0 -and $code -ne -1978335192) -or $other) { Write-Output "exit code $code"; exit 1 }
+          exit 0
       - name: Install
         shell: pwsh
         run: |
