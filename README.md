@@ -11,13 +11,26 @@ authentik 2026.11 can sign its OpenID Connect tokens with ML-DSA, a post-quantum
 
 ## What came out
 
-The table stands on the page of the run, under "trial summary". Its log has one line for each of the 90 cases, with what was expected and what came.
+90 of 90 cases as expected ([run of 31 December 2026](https://github.com/quantumsequrity/qnsqy-cbom-tests/actions/runs/52921561553), its log has one line for each case). OpenSSL verified all ten tokens and refused each of them after one changed character. Sizes in bytes:
+
+| signing key | ID token | access token | oauth2-proxy 7.15.6 | pull request 3644 | session cookies | Cookie header | with Redis |
+|---|---:|---:|---|---|---:|---:|---:|
+| RS256 | 1,727 | 1,899 | signed in | signed in | 1 | 3,614 | 190 |
+| ES256 | 1,130 | 1,302 | signed in | signed in | 1 | 2,014 | 190 |
+| ML-DSA-44 | 4,281 | 4,453 | HTTP 500 | signed in | 3 | 10,424 | 190 |
+| ML-DSA-65 | 5,466 | 5,638 | HTTP 500 | signed in | 4 | 13,634 | 190 |
+| ML-DSA-87 | 7,224 | 7,396 | HTTP 500 | signed in | 5 | 18,384 | 190 |
+
+- With `--oidc-enabled-signing-alg=ML-DSA-44` (65, 87) the released version does not start, the pull request signs in.
+- nginx with its own buffer sizes, sessions in cookies: for the three ML-DSA keys the sign-in ends with HTTP 502, and a request with the cookies gets HTTP 400. RS256 and ES256 work.
+- With the larger buffers of `trial/nginx.conf`, all five keys work.
+- With the sessions in Redis, all five keys sign in through nginx with its own buffer sizes.
 
 ## Good to know
 
 - The user is authentik's first admin, a member of one group, with the scopes `openid email profile` and everything else as authentik sets it by itself. More groups make every token larger.
 - oauth2-proxy runs with `--insecure-oidc-allow-unverified-email`, because the default email scope of authentik says `email_verified: false`.
-- The size of the session cookies changes by some bytes from one sign-in to the next: oauth2-proxy compresses and encrypts the session.
+- The size of the session cookies changes by some bytes from one sign-in to the next: oauth2-proxy compresses and encrypts the session. RS256 is close to a limit of nginx here (3,998 of 4,096 bytes in the answer that sets the cookie), so for its sign-in through nginx the trial accepts both results. Every other case has one fixed result.
 - Everything runs over plain HTTP on one machine, with names that end in `.test`. The passwords are random words made for one run. No token, key or password is printed.
 
 Not tried: a real browser, refresh tokens, HTTP/2, ingress controllers, other clients than oauth2-proxy.
