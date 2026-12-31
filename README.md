@@ -46,7 +46,7 @@ The numbers are too small to say whether the curve plays a part.
 
 ## Files
 
-- `trial/`: the scripts. `$T` is a working folder, `$T/images/a.tar` holds the images that a server without internet needs. `up.sh` starts a server, `rotate.sh` and `final.sh` rotate, `racef.sh` looks which CA signed what the supervisor serves, `certs.sh` checks every certificate.
+- `trial/`: the scripts. `$T` is a working folder, `$T/images/a.tar` holds the images that a server without internet needs. `new.sh` starts a new cluster with the CAs of the script ([run 53025133206](https://github.com/quantumsequrity/qnsqy-cbom-tests/actions/runs/53025133206)), `up.sh` starts a server, `rotate.sh` and `final.sh` rotate, `racef.sh` looks which CA signed what the supervisor serves, `certs.sh` checks every certificate.
 - `results/`: what they printed.
 
 Not tried: embedded etcd in use, several servers, agents that join with the old token, arm64, a K3s built from main.
