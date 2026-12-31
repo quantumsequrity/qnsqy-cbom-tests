@@ -20,6 +20,18 @@ It fits on main at `e5d2c97f9f0038388ed808ede52df86a6d492595` (30 December 2026)
 
 The leaf keys stay on P-256, because K3s makes them itself. `EC_CURVE=secp521r1` gives P-521 (scripts only, no cluster), and a name that OpenSSL does not know ends with an error.
 
+## What P-384 costs in a handshake
+
+`cost/` measures a TLS 1.3 handshake in which both sides show a certificate, as between the API server and its clients. The key exchange is X25519MLKEM768, both sides run on one processor, and the numbers are the CPU time of both together ([run 52940152168](https://github.com/quantumsequrity/qnsqy-cbom-tests/actions/runs/52940152168), middle of five measurements). K3s v1.37.4 names Go 1.26.12 in its `go.mod`.
+
+| CAs | leaf certificates | Go 1.26.12, amd64 | Go 1.26.12, arm64 | Go 1.27.5, amd64 | Go 1.27.5, arm64 |
+|---|---|---|---|---|---|
+| P-256 | P-256 | 1.01 ms | 0.78 ms | 0.98 ms | 1.02 ms |
+| P-384 | P-256 (this change) | 2.11 ms | 1.67 ms | 2.07 ms | 2.11 ms |
+| P-384 | P-384 | 3.53 ms | 2.83 ms | 3.48 ms | 3.52 ms |
+
+The four columns are four different machines of GitHub, so compare the rows, not the columns. Go works on a faster P-384 for 1.28 ([golang/go 83950](https://github.com/golang/go/issues/83950)).
+
 ## The certificate of the supervisor after a rotation
 
 After `k3s certificate rotate-ca` and a restart, the supervisor on port 6443 sometimes kept the certificate of the old CA, as in [issue 15160](https://github.com/k3s-io/k3s/issues/15160). It happens without the change too. One rotation each, on a fresh cluster:
