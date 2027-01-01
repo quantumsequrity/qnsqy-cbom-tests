@@ -2,14 +2,14 @@
 # Does a pull with pull request 20978 finish behind a box that drops every first TLS message above 1460 bytes?
 set -u; T=$PWD; R=$(git ls-remote https://github.com/ollama/ollama refs/pull/20978/head | cut -f1); M=$(git ls-remote https://github.com/ollama/ollama refs/heads/main | cut -f1)
 echo "pull request 20978: $R | main: $M"; cd "$(mktemp -d)"
-openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1" 2> /dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 2 -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" 2> /dev/null
 build() { git init -q "$1"; (cd "$1" && git fetch -q --depth 1 https://github.com/ollama/ollama "$2" && git checkout -q FETCH_HEAD && go build -o "../bin-$1" . ) > "build-$1.log" 2>&1 && echo "built $1 with $(go version | cut -d' ' -f3)" || { echo "BUILD FAILED $1"; tail -5 "build-$1.log"; }; }
 build pr "$R" & build main "$M" & wait
 python3 "$T/ollama_net.py" > net.log 2>&1 & sleep 1
 try() { # NAME BINARY PORT SECONDS  environment
   echo; echo "=== $1"; : > net.log; d=$(mktemp -d); env SSL_CERT_FILE=$PWD/c.pem OLLAMA_HOST=127.0.0.1:11500 OLLAMA_MODELS=$d HOME=$d "${@:5}" ./bin-$2 serve > "serve.log" 2>&1 & s=$!; sleep 3
   t=$SECONDS; env OLLAMA_HOST=127.0.0.1:11500 HOME=$d timeout "$4" ./bin-$2 pull "127.0.0.1:$3/library/tiny:latest" > pull.log 2>&1; r=$?
-  echo "RESULT: $([ $r = 124 ] && echo "not finished after $4 s" || echo "ended with $r after $((SECONDS - t)) s")"; tr '\r' '\n' < pull.log | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | grep -v '^ *$' | sort | uniq -c | sort -rn | head -4; echo "the network saw:"; head -12 net.log; kill $s; wait $s 2> /dev/null; }
+  echo "RESULT: $([ $r = 124 ] && echo "not finished after $4 s" || echo "ended with $r after $((SECONDS - t)) s")"; tr '\r' '\n' < pull.log | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | grep -av '^ *$' | sort | uniq -c | sort -rn | head -4; echo "the network saw:"; head -14 net.log; kill $s; wait $s 2> /dev/null; }
 try "pull request, no box in between (control)" pr 5000 60
 try "pull request, with the box" pr 5443 240
 try "pull request, with the box, GODEBUG=tlsmlkem=0 (control)" pr 5443 60 GODEBUG=tlsmlkem=0
