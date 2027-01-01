@@ -21,7 +21,7 @@ This page explains what qnsqy-cbom is for and shows how to work with it, step by
 | 3. Migrate one place | your own change: a new certificate, a setting, a line of code | |
 | 4. Check that it worked | scan again, then `qnsqy-cbom diff` | the findings that are gone, and the new ones |
 | 5. Show the result | `validate`, `assess`, `merge` | a CBOM for auditors, customers and other tools |
-| 6. Keep it that way | `scan --baseline` in your build system | a stop at a classical or weak algorithm, key or setting that the list does not have |
+| 6. Keep it that way | `scan --baseline` in your build system | a stop at new findings, from the severity on that you choose |
 
 ## What to move to
 
@@ -243,7 +243,7 @@ New assets (1)
   DES-CBC  at Card.java:3
 ```
 
-The build stops at a classical or weak algorithm, key or setting that the list does not have. A further place of a known algorithm is shown as changed and does not stop it.
+The build stops at a new finding of medium severity or higher: at an algorithm, a key or a setting that the list does not have. A further place of a known algorithm is shown as changed and does not stop it.
 
 A finding `review/placeholder` means that a key file or a Kubernetes Secret holds dots, `<your key>` or a variable of a template where the key belongs. In a template that is as it should be. In a file that is in use the key is missing.
 

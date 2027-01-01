@@ -1,6 +1,6 @@
 # Changes
 
-## 1.2.1 (2027-01-01)
+## 1.2.1 (2027-01-02)
 
 * **The dates of NIST.** Version 1.2.0 said at every RSA key and every elliptic curve "deprecated after 2030, disallowed after 2035". On 30 December 2026 NIST [replaced these dates](https://csrc.nist.gov/projects/crypto-transitions). Curves from 224 to 383 bits, such as P-256 and Ed25519, are deprecated since that day and disallowed after 2027. RSA with 2048 bits or more, P-384 and P-521 are deprecated after 2028, and NIST plans to disallow them after 2032. The program says the date of each algorithm. Scan again, or run `assess` on a CBOM that you have. `merge` does so by itself for what it makes from an older CBOM, and says it.
 * **What has to go first.** A signature or a key on a curve that NIST deprecates today is one step more severe. Within a stage `plan` goes by the year in which NIST ends an algorithm: what NIST does not allow for new keys any more comes first, and X25519 on its own belongs there, then P-256 and Ed25519, then the rest. A server that offers a hybrid already comes after those that have none. DSA, the Diffie-Hellman groups 22, 23 and 24 and curves for pairings are findings of high severity: US agencies ask to mitigate them immediately. A pipeline with `--fail-on high` can stop where it did not before, for example at a call of Ed25519. With a baseline it goes on: `scan --baseline` and `diff` judge an older CBOM by the new dates first, and say it, so what NIST changed does not count as new.

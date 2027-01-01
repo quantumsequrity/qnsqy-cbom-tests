@@ -673,16 +673,26 @@ fn a_folder_in_place_of_a_cbom_gets_the_way_to_one() {
         let way = format!("qnsqy-cbom scan {settings} --output cbom.json");
         assert!(said.contains(&way), "{command}: {said}");
     }
-    // A list that is broken, and one that is empty, are no such files. A name
-    // that a shell would read as something else is not repeated.
-    let (broken, odd) = (dir.path().join("broken.json"), dir.path().join("a b;c"));
+    // A list that is broken is no such file.
+    let broken = dir.path().join("broken.json");
     fs::write(&broken, "{\"bomFormat\": ").unwrap();
-    fs::create_dir(&odd).unwrap();
     let said = text(&run(&["plan", broken.to_str().unwrap()]).stderr);
     assert!(said.contains("not valid JSON"), "{said}");
     assert!(!said.contains("qnsqy-cbom scan"), "{said}");
-    let said = text(&run(&["plan", odd.to_str().unwrap()]).stderr);
-    assert!(said.contains("qnsqy-cbom scan FOLDER --output"), "{said}");
+    // A name with spaces stands in quotes, and one that a shell could read as
+    // something else is not repeated.
+    for (name, in_quotes) in [("my shop (2)", true), ("a $HOME b", false)] {
+        let folder = dir.path().join(name);
+        fs::create_dir(&folder).unwrap();
+        let folder = folder.to_str().unwrap();
+        let said = text(&run(&["plan", folder]).stderr);
+        let way = if in_quotes {
+            format!("qnsqy-cbom scan \"{folder}\" --output cbom.json")
+        } else {
+            "qnsqy-cbom scan FOLDER --output cbom.json".to_string()
+        };
+        assert!(said.contains(&way), "{said}");
+    }
 }
 
 #[test]
