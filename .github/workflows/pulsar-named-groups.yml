@@ -55,6 +55,17 @@ jobs:
         with: { distribution: corretto, java-version: "${{ matrix.jdk }}" }
       - run: bash trial/own-tests.sh
 
+  container-test:
+    name: the container test of 28190
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: corretto, java-version: "25" }
+      - run: bash trial/container-test.sh
+
   brokers:
     name: brokers, ${{ matrix.code }}, JDK ${{ matrix.jdk }}, engine ${{ matrix.engine }}
     needs: build
@@ -128,7 +139,7 @@ jobs:
 
   result:
     name: result
-    needs: [own-tests, brokers, proxies, clients]
+    needs: [own-tests, container-test, brokers, proxies, clients]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
