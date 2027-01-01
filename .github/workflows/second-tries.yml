@@ -78,6 +78,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker run --rm --privileged --sysctl net.ipv6.conf.all.disable_ipv6=0 -v "$PWD:/s:ro" ${{ matrix.image }} bash /s/coturn-change.sh
+  coturn-fuzz:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'fuzzing smoke tests') || contains(github.event.head_commit.message, 'all of them')
+    name: coturn with the change, fuzzing smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash coturn-fuzz.sh
   vllm:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'vllm') || contains(github.event.head_commit.message, 'all of them')
     name: vLLM
