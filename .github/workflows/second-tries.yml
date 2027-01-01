@@ -1,0 +1,40 @@
+# Each job asks one question about the newest code of another project, with scripts of its own. README.md explains it. No secrets, nothing is uploaded.
+name: second-tries
+on:
+  push:
+    branches: [second-tries]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rabbitmq:
+    name: RabbitMQ, ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["rabbitmq:4", "pivotalrabbitmq/rabbitmq:main-nightly.20270101-otp29", "pivotalrabbitmq/rabbitmq:main-nightly.20270101-otp27"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash rabbitmq.sh "${{ matrix.image }}"
+  ollama:
+    name: Ollama, pull request 20978 and main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: GOTOOLCHAIN=auto bash ollama.sh
+  coturn:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/s:ro" debian:13 bash /s/coturn.sh
+  strongswan:
+    name: strongSwan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm --privileged -v "$PWD:/s:ro" debian:13 bash /s/strongswan.sh
