@@ -17,6 +17,8 @@ jobs:
       matrix:
         image: [Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10, Debian 13]
         code: [as released, main]
+        exclude:   # the services of Debian 13 belong to 25.1.4: with the main branch put over it, the image does not finish its start
+          - {image: Debian 13, code: main}
         include:
           - image: Ubuntu 24.04
             login: ubuntu
