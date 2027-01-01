@@ -10,7 +10,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         last = self.path.split('/')[-1].split('?')[0]; b = man if '/manifests/' in self.path else blobs.get(last); print('registry:', self.command, self.path.replace(last, last[:20]) if last.startswith('sha256') else self.path, self.headers.get('Range', ''), flush=True)
         if self.command == 'GET' and b is not None and b is not man and 'direct' not in self.path:  # as the real registry does: the data lies at another host name
-            self.send_response(307); self.send_header('Location', 'https://localhost:' + self.headers['Host'].split(':')[1] + self.path + '?direct=1'); self.send_header('Content-Length', '0'); self.end_headers(); return
+            self.send_response(307); self.send_header('Location', 'https://data.test:' + self.headers['Host'].split(':')[1] + self.path + '?direct=1'); self.send_header('Content-Length', '0'); self.end_headers(); return
         if b is None: self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
         r = self.headers.get('Range'); code = 200; part = b
         if r: a, z = r.split('=')[1].split('-'); part = b[int(a):int(z) + 1 if z else None]; code = 206
@@ -22,7 +22,7 @@ class H(http.server.BaseHTTPRequestHandler):
 c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('c.pem', 'k.pem')
 class S(http.server.ThreadingHTTPServer):
     def finish_request(self, q, a): H(c.wrap_socket(q, server_side=True), a, self)
-threading.Thread(target=S(('127.0.0.1', 5000), H).serve_forever, daemon=True).start()
+threading.Thread(target=S(('0.0.0.0', 5000), H).serve_forever, daemon=True).start()
 def need(q, n):
     b = b''
     while len(b) < n:
@@ -45,5 +45,5 @@ def box(q):
             return q.close()
         u = socket.create_connection(('127.0.0.1', 5000)); u.sendall(first); threading.Thread(target=pipe, args=(u, q), daemon=True).start(); pipe(q, u)
     except (OSError, EOFError): q.close()
-l = socket.create_server(('127.0.0.1', 5443))
+l = socket.create_server(('0.0.0.0', 5443))
 while True: threading.Thread(target=box, args=(l.accept()[0],), daemon=True).start()
