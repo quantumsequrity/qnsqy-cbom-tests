@@ -1,4 +1,5 @@
-# Installs the released clients of each language into work/clients, from their official places.
+# Installs the released clients of each language into work/clients, from their official places: the newest of each on 1 January 2027,
+# the last one without the hybrid, and the one after it.
 set -euo pipefail
 sudo apt-get -qq update && sudo apt-get -qq install -y protobuf-compiler >/dev/null # the Rust client needs it
 src=$PWD/trial/clients; out=$PWD/work/clients; mkdir -p "$out"; cd "$out"
@@ -15,11 +16,11 @@ node_() { mkdir -p "node-$1" && cp "$src/client.js" "node-$1/" && npm --prefix "
 go_() { mkdir -p go && cp "$src/main.go" go/ && ( cd go && go mod init client && go get "github.com/apache/pulsar-client-go@v$1" && go mod tidy && go build -o client . ) 2>&1 | tail -n 3; }
 rust() { cp -r "$src" "rust-$1" && ( cd "rust-$1" && cargo build -q --release --no-default-features --features "$1" ); }
 dotnet_() { mkdir -p dotnet && cp "$src/client.csproj" "$src/Program.cs" dotnet/ && dotnet publish -v q --nologo -c Release -o dotnet/out dotnet/client.csproj; }
-for v in $V_JAVA; do java_ "$v"; done
-for v in $V_CPP; do cpp "$v"; done
-for v in $V_PYTHON; do python_ "$v"; done
-for v in $V_NODE; do node_ "$v"; done
-go_ "$V_GO"; dotnet_
+for v in 5.0.2 4.2.6 4.2.5 4.1.3 4.0.15; do java_ "$v"; done
+for v in 4.2.0 4.0.1 4.0.0; do cpp "$v"; done
+for v in 3.13.0 3.10.0 3.9.0; do python_ "$v"; done
+for v in 1.18.0 1.17.0 1.16.0; do node_ "$v"; done
+go_ 0.21.0; dotnet_
 for f in native aws-lc-rs ring; do rust "$f"; done
 # Programs that take the OpenSSL of the system: the runner has 3.0, this image has 3.5.
 printf 'FROM %s\nRUN apt-get -qq update && apt-get -qq install -y --no-install-recommends openssl libssl3t64 >/dev/null\n' "$DEBIAN_IMAGE" | docker build -q -t debian13 -

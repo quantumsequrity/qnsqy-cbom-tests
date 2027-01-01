@@ -173,19 +173,18 @@ def open_port(p):
 
 # ---- the rows ----
 class Rows:
-    """Every measured case is a row. The run is red when a planned row is missing or when a result is not the one in expected.json."""
-    def __init__(self, job): self.job, self.rows = job, {}
+    """Every measured case is a row with the result that the rule wants. The run is red when one is missing or different."""
+    def __init__(self, job, planned): self.job, self.planned, self.rows = job, planned, {}
 
-    def add(self, key, result, **more):
+    def add(self, key, result, want, **more):
         if key in self.rows: sys.exit('the same case twice: ' + key)
-        self.rows[key] = {'result': result} | more
-        print('%-120s %s  %s' % (key, result, ' '.join('%s=%s' % kv for kv in more.items())), flush=True)
+        self.rows[key] = {'result': result, 'want': want} | more
+        print('%s %-130s %s  %s' % ('ok ' if result == want else 'NOT', key, result if result == want else '%s, wanted %s' % (result, want), ' '.join('%s=%s' % kv for kv in more.items())), flush=True)
 
     def end(self):
-        WORK.mkdir(exist_ok=True); (WORK / ('rows-%s.json' % self.job)).write_text(json.dumps(self.rows, indent=1))
-        f = HERE / 'expected.json'
-        want = json.loads(f.read_text()).get(self.job, {}) if f.exists() else {}
-        wrong = [(k, want.get(k, 'nothing planned'), v['result']) for k, v in self.rows.items() if want and want.get(k) != v['result']] + [(k, w, 'not measured') for k, w in want.items() if k not in self.rows]
-        for k, w, v in wrong: print('NOT AS PLANNED: %s: planned %s, measured %s' % (k, w, v))
-        print('%s: planned %s, measured %d, not as planned %d' % (self.job, len(want) or 'nothing yet', len(self.rows), len(wrong)))
-        sys.exit(1 if wrong else 0)
+        wrong = sum(r['result'] != r['want'] for r in self.rows.values())
+        (WORK / ('rows-%s.json' % self.job)).write_text(json.dumps({'job': self.job, 'planned': self.planned, 'rows': self.rows}, indent=1))
+        line = '%s: planned %d, measured %d, not as the rule says %d' % (self.job, self.planned, len(self.rows), wrong)
+        print(line)
+        if p := os.environ.get('GITHUB_STEP_SUMMARY'): open(p, 'a').write(line + '\n')
+        sys.exit(0 if len(self.rows) == self.planned and not wrong else 1)
