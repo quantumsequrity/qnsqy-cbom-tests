@@ -1,44 +1,45 @@
 diff --git a/README.turnserver b/README.turnserver
-index 707ccd9..480cce1 100644
+index be720a2..5c4dc61 100644
 --- a/README.turnserver
 +++ b/README.turnserver
-@@ -596,6 +596,9 @@ Options with values:
+@@ -598,6 +598,10 @@ Options with values:
  			library (TLS and DTLS). If not defined by this option, an
  			optimal curve is automatically calculated. (coturn requires
  			OpenSSL 3.0 or newer; older versions are not supported.)
 +			A list of names, separated by colons, can also be used, for
 +			example X25519MLKEM768:X25519:P-256. X25519MLKEM768 needs
-+			OpenSSL 3.5 or newer.
++			OpenSSL 3.5 or newer and works only with TLS 1.3, so keep
++			another group in the list.
  
  --dh-file		Use custom DH TLS key, stored in PEM format in the file.
  			Flags --dh566 and --dh1066 are ignored when the DH key is taken from a file.
 diff --git a/docker/coturn/turnserver.conf b/docker/coturn/turnserver.conf
-index af4b285..c6ab9ac 100644
+index c7ad4d4..ef1f344 100644
 --- a/docker/coturn/turnserver.conf
 +++ b/docker/coturn/turnserver.conf
-@@ -527,7 +527,9 @@ pkey=/etc/ssl/private/privkey.pem
+@@ -529,7 +529,9 @@ pkey=/etc/ssl/private/privkey.pem
  # library (TLS and DTLS). The default value is prime256v1,
  # if pre-OpenSSL 1.0.2 is used. With OpenSSL 1.0.2+,
  # an optimal curve will be automatically calculated, if not defined
 -# by this option.
 +# by this option. A list of names, separated by colons, can also be used,
 +# for example X25519MLKEM768:X25519:P-256. X25519MLKEM768 needs OpenSSL 3.5
-+# or newer.
++# or newer and works only with TLS 1.3, so keep another group in the list.
  #
  #ec-curve-name=prime256v1
  
 diff --git a/examples/etc/turnserver.conf b/examples/etc/turnserver.conf
-index 56f8a7f..ac0e6a4 100644
+index 850cdfa..eb9dfda 100644
 --- a/examples/etc/turnserver.conf
 +++ b/examples/etc/turnserver.conf
-@@ -658,7 +658,9 @@
+@@ -660,7 +660,9 @@
  # library (TLS and DTLS). The default value is prime256v1,
  # if pre-OpenSSL 1.0.2 is used. With OpenSSL 1.0.2+,
  # an optimal curve will be automatically calculated, if not defined
 -# by this option.
 +# by this option. A list of names, separated by colons, can also be used,
 +# for example X25519MLKEM768:X25519:P-256. X25519MLKEM768 needs OpenSSL 3.5
-+# or newer.
++# or newer and works only with TLS 1.3, so keep another group in the list.
  #
  #ec-curve-name=prime256v1
  
@@ -89,36 +90,37 @@ index a23120c..064f3f3 100755
 +rejects tls1_3 -groups P-384
  echo OK
 diff --git a/man/man1/turnserver.1 b/man/man1/turnserver.1
-index 0bfe767..dcf9796 100644
+index d513292..b8fd511 100644
 --- a/man/man1/turnserver.1
 +++ b/man/man1/turnserver.1
-@@ -1060,7 +1060,9 @@ library (TLS and DTLS). The default value is prime256v1,
+@@ -1062,7 +1062,9 @@ library (TLS and DTLS). The default value is prime256v1,
  .RE
  if pre\-OpenSSL 1.0.2 is used. With OpenSSL 1.0.2+,
  an optimal curve will be automatically calculated, if not defined
 -by this option.
 +by this option. A list of names, separated by colons, can also be used,
 +for example X25519MLKEM768:X25519:P\-256. X25519MLKEM768 needs OpenSSL 3.5
-+or newer.
++or newer and works only with TLS 1.3, so keep another group in the list.
  
  .RS
  .TP
 diff --git a/src/apps/relay/mainrelay.c b/src/apps/relay/mainrelay.c
-index d5a097e..d4f0331 100644
+index 80744ed..2c0bef6 100644
 --- a/src/apps/relay/mainrelay.c
 +++ b/src/apps/relay/mainrelay.c
-@@ -1310,7 +1310,9 @@ static char Usage[] =
+@@ -1310,7 +1310,10 @@ static char Usage[] =
      "						library (TLS and DTLS). The default value is prime256v1,\n"
      "						if pre-OpenSSL 1.0.2 is used. With OpenSSL 1.0.2+,\n"
      "						an optimal curve will be automatically calculated, if not defined\n"
 -    "						by this option.\n"
 +    "						by this option. A list of names, separated by colons,\n"
 +    "						can also be used, for example X25519MLKEM768:X25519:P-256.\n"
-+    "						X25519MLKEM768 needs OpenSSL 3.5 or newer.\n"
++    "						X25519MLKEM768 needs OpenSSL 3.5 or newer and works only\n"
++    "						with TLS 1.3, so keep another group in the list.\n"
      "                        Default: automatic on OpenSSL 1.0.2+, otherwise prime256v1\n"
      " --dh566					Use 566 bits predefined DH TLS key. Default size of the predefined key "
      "is 2066.\n"
-@@ -4540,7 +4542,6 @@ static void set_ctx(SSL_CTX **out, const char *protocol, const SSL_METHOD *metho
+@@ -4543,7 +4546,6 @@ static void set_ctx(SSL_CTX **out, const char *protocol, const SSL_METHOD *metho
  
  #if !defined(OPENSSL_NO_EC) && defined(OPENSSL_EC_NAMED_CURVE)
    { // Elliptic curve algorithms:
@@ -126,7 +128,7 @@ index d5a097e..d4f0331 100644
      int set_auto_curve = 0;
  
      char *curve_name = turn_params.ec_curve_name;
-@@ -4553,15 +4554,6 @@ static void set_ctx(SSL_CTX **out, const char *protocol, const SSL_METHOD *metho
+@@ -4556,15 +4558,6 @@ static void set_ctx(SSL_CTX **out, const char *protocol, const SSL_METHOD *metho
      }
  
      if (curve_name[0]) {

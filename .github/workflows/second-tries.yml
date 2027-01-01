@@ -86,6 +86,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash coturn-fuzz.sh
+  coturn-image:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'container image of turnserver') || contains(github.event.head_commit.message, 'all of them')
+    name: coturn with the change, container image and style, ${{ matrix.dist }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        dist: [debian, alpine]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash coturn-image.sh ${{ matrix.dist }}
   vllm:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'vllm') || contains(github.event.head_commit.message, 'all of them')
     name: vLLM
