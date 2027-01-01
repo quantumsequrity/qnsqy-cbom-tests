@@ -1,5 +1,5 @@
 """Shared parts: a server that is started with settings, a relay that reads the TLS hellos on the wire, a question with OpenSSL, the rows."""
-import json, os, pathlib, re, shutil, signal, socket, subprocess, sys, threading, time
+import json, os, pathlib, re, shutil, signal, socket, subprocess, sys, threading, time, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORK = pathlib.Path(os.environ.get('WORK', 'work')).resolve()
@@ -134,20 +134,23 @@ class Server:
         extra = ['--metadata-dir', str(self.dir / 'meta'), '--bookkeeper-dir', str(self.dir / 'bk'), '-nfw', '-nss', '-a', 'localhost'] if kind == 'standalone' else []
         self.log = self.dir / 'log.txt'; self.began = time.time()
         self.p = subprocess.Popen([str(home / 'bin/pulsar'), kind, *extra], stdout=open(self.log, 'w'), stderr=subprocess.STDOUT, env=env, cwd=self.dir, start_new_session=True)
-        self.started = self.wait(ports, 'messaging service is ready' if kind == 'standalone' else None)
+        self.state = self.wait(kind, ports)
+        self.started = self.state == 'starts'
 
-    def wait(self, ports, line):
+    def wait(self, kind, ports):
+        """Ready means: the ports are open, and a broker says so itself and has made its first namespace."""
         while time.time() - self.began < 120:
-            if self.p.poll() is not None: return False
-            if all(open_port(p) for p in ports) and (not line or line in self.text()): return True
+            code = self.p.poll()
+            if code is not None: return 'stops with code %d' % code
+            if all(open_port(p) for p in ports) and (kind == 'proxy' or 'essaging service is ready' in self.text() and namespace_there()): return 'starts'
             time.sleep(0.5)
-        return False
+        return 'not ready after 120 seconds'
 
     def text(self): return self.log.read_text(errors='replace')
 
     def says(self, *words):
-        """The lines of the log with one of the words, without the time."""
-        return [re.sub(r'^\S+ ', '', l)[:600] for l in self.text().splitlines() if any(w in l for w in words)]
+        """The lines of the log with one of the words, each once, without the time and the thread."""
+        return list(dict.fromkeys(re.sub(r'^\S+ \[[^]]*\] (\w+) +\S+ - ', r'\1 ', l)[:400] for l in self.text().splitlines() if any(w in l for w in words)))
 
     def stop(self):
         try: os.killpg(self.p.pid, signal.SIGKILL)
@@ -156,6 +159,11 @@ class Server:
         for d in ('meta', 'bk'): shutil.rmtree(self.dir / d, ignore_errors=True)
         end = time.time() + 20
         while time.time() < end and any(open_port(p) for p in self.ports): time.sleep(0.2)
+
+
+def namespace_there():
+    try: return b'public/default' in urllib.request.urlopen('http://127.0.0.1:8080/admin/v2/namespaces/public', timeout=2).read()
+    except OSError: return False
 
 
 def open_port(p):

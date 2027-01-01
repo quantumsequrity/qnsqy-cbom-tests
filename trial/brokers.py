@@ -26,7 +26,7 @@ def own_clients(engine, text):
 
 def broker(engine, settings, text, offers, own):
     s = Server(WORK / 'server', 'standalone', TLS | ENGINES[engine][0] | settings, (6651, 8443))
-    rows.add('%s: [%s]' % (engine, text), 'starts' if s.started else 'does not start', log=s.says('amed groups') if text else '')
+    rows.add('%s: [%s]' % (engine, text), s.state, log=s.says('amed groups'))
     if s.started:
         ask(engine, text, offers)
         if own: own_clients(engine, text)

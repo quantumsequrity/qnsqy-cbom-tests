@@ -1,0 +1,15 @@
+[package]
+name = "client"
+version = "0.0.0"
+edition = "2021"
+[[bin]]
+name = "client"
+path = "main.rs"
+[features]
+default = ["native"]
+native = ["pulsar/tokio-runtime"]
+aws-lc-rs = ["pulsar/tokio-rustls-runtime-aws-lc-rs"]
+ring = ["pulsar/tokio-rustls-runtime-ring"]
+[dependencies]
+pulsar = { version = "=6.9.1", default-features = false }
+tokio = { version = "1", features = ["full"] }
