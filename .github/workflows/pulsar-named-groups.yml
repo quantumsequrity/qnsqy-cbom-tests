@@ -14,6 +14,7 @@ env:
   BRANCH: 28adfe8b314f7419bb904af54e723333342ad277 # head of apache/pulsar 28190
   MASTER: 2c11ce1b59e0ddb3341095079a2c5122c2d897a4 # apache/pulsar master, 1 January 2027
   TESTS: c82090fbe155a3d4a2e8865a5647d599ed76c228 # head of apache/pulsar 28116, adds two test classes
+  OPENSSL_IMAGE: alpine/openssl@sha256:f401ae0371b85a817461243aed367f9381e71189c284c8939d6f0addd97ab002 # OpenSSL 3.5.10
 jobs:
   build:
     name: build ${{ matrix.code }}
@@ -53,3 +54,47 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: corretto, java-version: "${{ matrix.jdk }}" }
       - run: bash trial/own-tests.sh
+
+  brokers:
+    name: brokers, ${{ matrix.code }}, JDK ${{ matrix.jdk }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { code: branch, jdk: "25", from: corretto, what: all, engines: default JDK Conscrypt }
+          - { code: branch, jdk: "21", from: corretto, what: all, engines: default JDK Conscrypt }
+          - { code: branch, jdk: "27", from: temurin, what: all, engines: default JDK }
+          - { code: master, jdk: "25", from: corretto, what: lists, engines: default JDK }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps: &measure
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: "${{ matrix.from }}", java-version: "${{ matrix.jdk }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "server-${{ matrix.code }}", path: server }
+      - run: bash trial/prepare.sh server
+      - if: matrix.what != 'proxies'
+        run: python3 trial/brokers.py "${{ matrix.code }}-${{ matrix.jdk }}" ${{ matrix.what }} ${{ matrix.engines }}
+      - if: matrix.what == 'proxies'
+        run: python3 trial/proxies.py "proxies-${{ matrix.jdk }}"
+      - if: always()
+        run: tail -n 60 $(ls -t work/*/log.txt | head -n 2) | cut -c1-400
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "rows-${{ matrix.what }}-${{ matrix.code }}-${{ matrix.jdk }}", path: "work/rows-*.json", retention-days: 90 }
+
+  proxies:
+    name: proxies, JDK ${{ matrix.jdk }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { code: branch, jdk: "25", from: corretto, what: proxies }
+          - { code: branch, jdk: "21", from: corretto, what: proxies }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps: *measure
