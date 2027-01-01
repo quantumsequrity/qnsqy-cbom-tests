@@ -20,4 +20,4 @@ jobs:
         run: |
           ls -l cbom.cdx.json cbom.sarif
           grep -c '"cryptographic-asset"' cbom.cdx.json
-          grep -A3 '"name": "qnsqy-cbom"' cbom.cdx.json | grep -m1 '"version": "1.1.0"'
+          grep -A3 '"name": "qnsqy-cbom"' cbom.cdx.json | grep -m1 '"version": "1.2.1"'
