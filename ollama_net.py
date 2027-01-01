@@ -9,7 +9,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         last = self.path.split('/')[-1].split('?')[0]; b = man if '/manifests/' in self.path else blobs.get(last); print('registry:', self.command, self.path.replace(last, last[:20]) if last.startswith('sha256') else self.path, self.headers.get('Range', ''), flush=True)
-        if b is not None and b is not man and 'direct' not in self.path:  # as the real registry does: the data lies at another host name
+        if self.command == 'GET' and b is not None and b is not man and 'direct' not in self.path:  # as the real registry does: the data lies at another host name
             self.send_response(307); self.send_header('Location', 'https://localhost:' + self.headers['Host'].split(':')[1] + self.path + '?direct=1'); self.send_header('Content-Length', '0'); self.end_headers(); return
         if b is None: self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
         r = self.headers.get('Range'); code = 200; part = b
