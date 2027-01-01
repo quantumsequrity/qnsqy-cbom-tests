@@ -1,18 +1,14 @@
-"""Starts a broker with one TLS listener for each value of ssl.named.groups and records the group that it agrees on. usage: brokers.py JOB"""
+"""Starts brokers with TLS listeners and compares the group of each connection with the rule. usage: brokers.py JOB branch|trunk JAVA"""
 import subprocess, sys
 from common import PKI, WORK, Broker, Relay, Rows, openssl
+from cases import H, LISTENERS, OFFERS, OWN, P, X, known, rule
 
-H, X = 'X25519MLKEM768', 'x25519'
-rows = Rows(sys.argv[1])
+job, code, java = sys.argv[1], sys.argv[2], int(sys.argv[3])
 SSL = {'ssl.keystore.type': 'PKCS12', 'ssl.keystore.location': PKI / 'srv.p12', 'ssl.keystore.password': 'changeit', 'ssl.truststore.type': 'PEM', 'ssl.truststore.location': PKI / 'ca.crt'}
 ONE = {k: 1 for k in ('offsets.topic.replication.factor', 'transaction.state.log.replication.factor', 'transaction.state.log.min.isr', 'share.coordinator.state.topic.replication.factor', 'share.coordinator.state.topic.min.isr')}
-# listener: its groups (None: not set), its other settings
-LISTENERS = {'unset': (None, {}), 'hybrid': (H, {'ssl.enabled.protocols': 'TLSv1.3'}), 'hybridand12': (H, {}), 'hybridfirst': (H + ',' + X, {}), 'classicalfirst': (X + ',' + H, {}),
-             'classical': (X + ',secp256r1', {}), 'wrongclassical': (H + ',x25591', {}), 'wronghybrid': ('X25519MLKEM786,' + X, {}), 'wrong': ('X25519MLKEM786', {})}
-# What the OpenSSL client offers. A star means that the key share of this group is sent at once; without a star only the first one is.
-OFFERS = {'hybrid first': ['-tls1_3', '-groups', '*%s:*X25519' % H], 'x25519 first': ['-tls1_3', '-groups', '*X25519:*' + H], 'x25519 first, key share for it only': ['-tls1_3', '-groups', 'X25519:' + H],
-          'hybrid only': ['-tls1_3', '-groups', H], 'x25519 only': ['-tls1_3', '-groups', 'X25519'], 'secp256r1 only': ['-tls1_3', '-groups', 'P-256'], 'TLS 1.2 only': ['-tls1_2']}
-OWN = [(provider, groups) for provider in ('JDK', 'Conscrypt') for groups in ('-', H + ',' + X, X + ',' + H, X)]
+PROVIDERS = {'JDK': {}, 'Conscrypt': {'security.providers': 'ConscryptCreator', 'ssl.provider': 'Conscrypt'}}
+ONE_LIST = [[H, X], [X, H]]  # the setting for the whole broker, as the documentation shows it
+WITH_OWN = ('unset', 'hybrid', 'hybridfirst', 'classicalfirst')
 
 
 def settings(names, inter, more):
@@ -24,35 +20,46 @@ def settings(names, inter, more):
             'listener.security.protocol.map': ','.join('%s:%s' % (n, 'PLAINTEXT' if n in ('CONTROLLER', 'PLAIN') else 'SSL') for n in all_)} | ONE | SSL | more
 
 
-def own_clients(title, port):
+def allowed(provider, groups): return known(provider, java, groups if code == 'branch' else [])  # trunk does not know the setting
+
+
+def ask(title, port, provider, groups, only13):
+    for offer, (options, offered, shares) in OFFERS.items():
+        rows.add('%s <- OpenSSL, %s' % (title, offer), openssl(port, *options), rule(provider, allowed(provider, groups), offered, shares, only13))
+
+
+def own_clients(title, port, provider, groups):
     relays = [Relay(port) for _ in OWN]
     r = subprocess.run(['java', '-cp', '%s/libs/*' % (WORK / 'server'), 'Own', PKI / 'ca.crt'], capture_output=True, text=True, timeout=600,
-                       input=''.join('%d localhost:%d %s %s\n' % (i, r.port, *c) for i, (c, r) in enumerate(zip(OWN, relays))))
-    (WORK / 'own.log').open('a').write(r.stdout + r.stderr)
+                       input=''.join('%d localhost:%d %s %s\n' % (i, r.port, p, ','.join(g) or '-') for i, ((p, g), r) in enumerate(zip(OWN, relays))))
     said = dict(l[5:].split(' ', 1) for l in r.stdout.splitlines() if l.startswith('CASE '))
-    for i, ((provider, groups), relay) in enumerate(zip(OWN, relays)):
+    for i, ((p, g), relay) in enumerate(zip(OWN, relays)):
         wire = relay.first(); relay.close()
-        rows.add('%s <- own client, %s, [%s]' % (title, provider, '' if groups == '-' else groups), '%s, %s' % (wire['server'], said.get(str(i), 'no answer').split(':')[0]),
-                 offers=','.join(wire['offers']), shares=','.join(wire['shares']), said=said.get(str(i), '')[:160])
+        # The client should offer its own list, in its order, and the broker should answer by the rule.
+        offer = known(p, java, g if code == 'branch' else [])
+        want = rule(provider, allowed(provider, groups), offer, offer[:2])
+        rows.add('%s <- own producer, %s, [%s]' % (title, p, ','.join(g) or 'not set'),
+                 'offers %s: %s, %s' % (' '.join(wire['offers'][:len(offer)]), wire['server'].split(' (')[0], said.get(str(i), 'no answer').split(':')[0]),
+                 'offers %s: %s, %s' % (' '.join(offer), want, 'failed' if want == 'refused' else 'sent'), shares=' '.join(wire['shares']))
 
 
-for provider in ('JDK', 'Conscrypt'):
-    more = {'security.providers': 'ConscryptCreator', 'ssl.provider': 'Conscrypt'} if provider == 'Conscrypt' else {}
+able = code == 'trunk' or java >= 20  # Java 17 cannot set the groups, the broker of the branch says so and stops
+state = 'starts' if able else 'stops with code 1'
+rows = Rows(job, len(PROVIDERS) * (1 + able * (len(LISTENERS) * len(OFFERS) + len(WITH_OWN) * len(OWN))) + len(ONE_LIST) * (1 + able * (len(OFFERS) + len(OWN))))
+for provider, more in PROVIDERS.items():
     ports = {n: 9101 + i for i, n in enumerate(LISTENERS)}
-    for n, (groups, extra) in LISTENERS.items(): more |= {'listener.name.%s.%s' % (n, k): v for k, v in ({} if groups is None else {'ssl.named.groups': groups} | extra).items()}
-    b = Broker(settings(ports, 'PLAIN', more), list(ports.values()))
-    rows.add('%s: broker with a list for each listener' % provider, 'starts' if b.started else 'does not start', log=b.says('ConfigException', 'named.groups')[:6])
-    for n, (groups, extra) in LISTENERS.items() if b.started else []:
-        title = '%s: listener [%s]%s' % (provider, groups or '', ' with TLSv1.3 only' if extra else '')
-        for offer, o in OFFERS.items(): rows.add('%s <- OpenSSL, %s' % (title, offer), openssl(ports[n], *o))
-        if n in ('unset', 'hybrid', 'hybridfirst', 'classicalfirst'): own_clients(title, ports[n])
+    own = {'listener.name.%s.ssl.named.groups' % n: ','.join(groups) for n, (groups, _) in LISTENERS.items() if groups} | {'listener.name.%s.ssl.enabled.protocols' % n: 'TLSv1.3' for n, (_, only13) in LISTENERS.items() if only13}
+    b = Broker(settings(ports, 'PLAIN', more | own), list(ports.values()))
+    rows.add('%s: one broker with a list for each listener' % provider, b.state, state, log=b.says('ConfigException')[:2])
+    for n, (groups, only13) in LISTENERS.items() if b.started else []:
+        title = '%s: [%s]%s' % (provider, ','.join(groups) or 'not set', ' with TLSv1.3 only' if only13 else '')
+        ask(title, ports[n], provider, groups, only13)
+        if n in WITH_OWN: own_clients(title, ports[n], provider, groups)
     b.stop()
-
-# The setting for the whole broker, as the documentation shows it. The broker also uses this listener for its own connections.
-for groups in (H + ',' + X, X + ',' + H):
-    b = Broker(settings({'all': 9101}, 'ALL', {'ssl.named.groups': groups}), [9101])
-    rows.add('JDK: broker with ssl.named.groups=%s' % groups, 'starts' if b.started else 'does not start', log=b.says('ConfigException', 'ssl.named.groups')[:6])
-    for offer, o in OFFERS.items() if b.started else []: rows.add('JDK: ssl.named.groups=%s <- OpenSSL, %s' % (groups, offer), openssl(9101, *o))
-    if b.started: own_clients('JDK: ssl.named.groups=%s' % groups, 9101)
+for groups in ONE_LIST:  # the broker also uses this listener for its own connections
+    title = 'JDK: ssl.named.groups=%s' % ','.join(groups)
+    b = Broker(settings({'all': 9101}, 'ALL', {'ssl.named.groups': ','.join(groups)}), [9101])
+    rows.add(title, b.state, state, log=b.says('ConfigException')[:2])
+    if b.started: ask(title, 9101, 'JDK', groups, False); own_clients(title, 9101, 'JDK', groups)
     b.stop()
 rows.end()
