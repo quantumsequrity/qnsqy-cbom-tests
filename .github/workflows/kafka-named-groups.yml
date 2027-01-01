@@ -1,0 +1,85 @@
+# No secrets. Nothing is published except the artifacts of the run. Every server and client runs on the runner itself.
+name: kafka-named-groups
+on:
+  push:
+    branches: [kafka-named-groups]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BRANCH: de2c8de5b6cc9da3443088a184a6d0d99b6caa10 # head of apache/kafka 22865
+  TRUNK: ac768886bd19253811e32b097a4f41abda3c15e8 # apache/kafka trunk, 1 January 2027
+  OPENSSL_IMAGE: alpine/openssl@sha256:f401ae0371b85a817461243aed367f9381e71189c284c8939d6f0addd97ab002 # OpenSSL 3.5.10
+  CONSCRYPT: 2.9.0
+jobs:
+  build:
+    name: build ${{ matrix.code }}
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [branch, trunk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: echo "COMMIT=${{ matrix.code == 'branch' && env.BRANCH || env.TRUNK }}" >> "$GITHUB_ENV"
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: server, key: "kafka-${{ env.COMMIT }}-1" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "25" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash trial/build.sh "$COMMIT" server
+      - run: cat server/BUILD.txt; ls -l server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "server-${{ matrix.code }}", path: server, if-no-files-found: error, compression-level: 0, retention-days: 3 }
+
+  own-tests:
+    name: the tests of 22865, JDK ${{ matrix.jdk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ["25", "17"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "${{ matrix.jdk }}" }
+      - run: bash trial/own-tests.sh
+
+  brokers:
+    name: brokers, ${{ matrix.code }}, JDK ${{ matrix.jdk }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { code: branch, jdk: "25" }
+          - { code: branch, jdk: "27" }
+          - { code: branch, jdk: "21" }
+          - { code: branch, jdk: "17" }
+          - { code: trunk, jdk: "25" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: "${{ matrix.jdk }}" }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: "server-${{ matrix.code }}", path: server }
+      - run: bash trial/prepare.sh server
+      - run: python3 trial/brokers.py "${{ matrix.code }}-${{ matrix.jdk }}"
+      - if: always()
+        run: tail -n 60 $(ls -t work/*/log.txt | head -n 2) | cut -c1-400
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "rows-${{ matrix.code }}-${{ matrix.jdk }}", path: "work/rows-*.json", retention-days: 90 }
