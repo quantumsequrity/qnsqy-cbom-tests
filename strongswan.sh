@@ -31,12 +31,13 @@ charon { filelog { l { path = /tmp/charon.log
   ike = 2
   flush_line = yes } } }
 C
-/usr/libexec/ipsec/charon > /dev/null 2>&1 & sleep 3; swanctl --load-all > /dev/null
+C=$(find /usr/libexec /usr/lib -name charon -type f | head -1); echo "charon: $C"; mkdir -p /var/run; "$C" > /tmp/out.log 2>&1 &
+for i in $(seq 1 20); do [ -S /var/run/charon.vici ] && break; sleep 1; done; [ -S /var/run/charon.vici ] || { echo "charon did not start"; tail -25 /tmp/out.log; tail -25 /tmp/charon.log || true; }
+swanctl --load-all > /tmp/load.log 2>&1 || tail -5 /tmp/load.log
 echo "--- the plugins offer:"; swanctl --list-algs | grep -i ML_KEM || echo "no ML-KEM at all"
 (timeout 4 swanctl --initiate --child c || true) > /dev/null 2>&1; (timeout 4 swanctl --initiate --child d || true) > /dev/null 2>&1
 echo "--- proposals in the log:"; grep -E 'configured proposals|proposals: ' /tmp/charon.log | cut -c1-900 | sort -u | head
 swanctl --list-conns --raw 2> /dev/null | head -c 300; echo
-for c in "" ; do :; done
 echo "RESULT: default offers ML-KEM: $(grep -E 'configured proposals' /tmp/charon.log | head -1 | grep -q 'ML_KEM' && echo yes || echo no)"
 cat > p.c <<'C'
 #include <library.h>
