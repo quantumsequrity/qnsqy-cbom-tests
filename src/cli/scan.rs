@@ -2,7 +2,8 @@
 
 use super::outputs::Outputs;
 use super::{
-    format_of, out, read_json, say_judged_again, say_left_out, threshold_from, time_from, ScanArgs,
+    format_of, out, read_json, read_sbom_and_sum, say_judged_again, say_left_out, threshold_from,
+    time_from, ScanArgs,
 };
 use crate::assess::policy;
 use crate::diff::{self, Comparison};
@@ -124,7 +125,7 @@ pub fn run(args: &ScanArgs) -> Result<u8> {
     let sbom = match &args.sbom {
         Some(path) => {
             let name = path.display().to_string();
-            let mut doc = read_json(path)?;
+            let (mut doc, _) = read_sbom_and_sum(path)?;
             let secrets = crate::handed_on::clean(&mut doc);
             if !args.quiet {
                 say_left_out(&name, secrets);

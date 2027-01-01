@@ -652,7 +652,7 @@ fn a_folder_in_place_of_a_cbom_gets_the_way_to_one() {
         &["plan", root][..],
         &["assess", root],
         &["validate", root],
-        &["merge", root, root],
+        &["merge", "--join", root, root],
         &["diff", root, root],
         &["scan", root, "--baseline", root],
     ] {
@@ -691,6 +691,65 @@ fn a_folder_in_place_of_a_cbom_gets_the_way_to_one() {
         } else {
             "qnsqy-cbom scan FOLDER --output cbom.json".to_string()
         };
+        assert!(said.contains(&way), "{said}");
+    }
+}
+
+/// Where an SBOM belongs, nobody is sent to scan one. A list in another form
+/// is told from a file that somebody wants to have looked at, and so is a CBOM
+/// that Windows PowerShell wrote with `>`.
+#[test]
+fn a_list_that_cannot_be_read_is_told_from_a_file_to_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    tree(&root);
+    let utf_16 = |text: &str| -> Vec<u8> {
+        let units = std::iter::once(0xfeff).chain(text.encode_utf16());
+        units.flat_map(u16::to_le_bytes).collect()
+    };
+    let list = "{\"bomFormat\": \"CycloneDX\", \"specVersion\": \"1.6\", \"version\": 1}\r\n";
+    let xml = "<?xml version=\"1.0\"?>\n<bom xmlns=\"http://cyclonedx.org/schema/bom/1.6\"/>\n";
+    let registry = "Windows Registry Editor Version 5.00\r\n";
+    let file = |name: &str, content: &[u8]| {
+        let path = dir.path().join(name);
+        fs::write(&path, content).unwrap();
+        path.to_str().unwrap().to_string()
+    };
+    let arrow = file("arrow.json", &utf_16(list));
+    let marked = file("marked.json", format!("\u{feff}{list}").as_bytes());
+    let xml = file("bom.xml", xml.as_bytes());
+    let tags = file("sbom.spdx", b"SPDXVersion: SPDX-2.3\nSPDXID: a\n");
+    let server = file("server.xml", b"<Server port=\"8005\"/>\n");
+    let registry = file("tls.reg", &utf_16(registry));
+    let cbom = file("cbom.json", list.as_bytes());
+    let root = root.to_str().unwrap();
+
+    let sbom = "has to be a file in JSON: CycloneDX 1.4 to 1.7, or SPDX 2.2 or 2.3";
+    let form = "CycloneDX and SPDX are read in JSON only";
+    let mark = "begins with a byte order mark";
+    for (args, way) in [
+        (&["merge", root, &cbom][..], sbom),
+        (&["merge", &xml, &cbom], sbom),
+        (&["merge", "--link", &tags, &cbom], sbom),
+        (&["scan", root, "--sbom", root], sbom),
+        (&["scan", root, "--sbom", &server], sbom),
+        (&["scan", root, "--sbom", &marked], mark),
+        (&["plan", &xml], form),
+        (&["validate", &tags], form),
+        (&["merge", "--join", &xml, &cbom], form),
+        (&["plan", &arrow], mark),
+        (&["validate", &marked], mark),
+        (&["scan", root, "--baseline", &arrow], mark),
+    ] {
+        let answer = run(args);
+        assert_eq!(code(&answer), 5, "{args:?}");
+        let said = text(&answer.stderr);
+        assert!(said.contains(way), "{args:?}: {said}");
+        assert!(!said.contains("qnsqy-cbom scan"), "{args:?}: {said}");
+    }
+    for settings in [&server, &registry] {
+        let said = text(&run(&["plan", settings]).stderr);
+        let way = format!("qnsqy-cbom scan {settings} --output cbom.json");
         assert!(said.contains(&way), "{said}");
     }
 }

@@ -2,7 +2,10 @@
 //! join several CBOMs.
 
 use super::outputs::Outputs;
-use super::{read_json, read_json_and_sum, say_judged_again, say_left_out, time_from, MergeArgs};
+use super::{
+    read_json, read_json_and_sum, read_sbom_and_sum, say_judged_again, say_left_out, time_from,
+    MergeArgs,
+};
 use crate::error::{exit, terminal, Result};
 use crate::handed_on::clean;
 use crate::ingest::judge_again;
@@ -26,7 +29,7 @@ pub fn run(args: &MergeArgs) -> Result<u8> {
     }
     let sbom_name = args.sbom.display().to_string();
     let cbom_name = args.cbom.display().to_string();
-    let (mut sbom, sum) = read_json_and_sum(&args.sbom)?;
+    let (mut sbom, sum) = read_sbom_and_sum(&args.sbom)?;
     let mut cbom = read_json(&args.cbom)?;
     let secrets = (
         if args.link { 0 } else { clean(&mut sbom) },

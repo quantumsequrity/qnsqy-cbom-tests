@@ -1,6 +1,6 @@
 //! The `validate` command.
 
-use super::{out, parse_list, read_list, ValidateArgs};
+use super::{out, parse_list, read_list, ValidateArgs, Wanted};
 use crate::error::{exit, Error, Result};
 use crate::validate::{
     detect, errors, missing_targets, repeated_refs, repeated_spdx_ids, Schema, FORMAT_ONLY,
@@ -8,8 +8,8 @@ use crate::validate::{
 
 /// Run `validate`.
 pub fn run(args: &ValidateArgs) -> Result<u8> {
-    let bytes = read_list(&args.file)?;
-    let doc = parse_list(&args.file, &bytes)?;
+    let bytes = read_list(&args.file, Wanted::Either)?;
+    let doc = parse_list(&args.file, &bytes, Wanted::Either)?;
     let schema = match &args.schema {
         Some(name) => Schema::from_name(name).ok_or_else(|| {
             Error::Usage(format!(

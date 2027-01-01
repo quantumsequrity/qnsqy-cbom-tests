@@ -721,43 +721,57 @@ pub(crate) fn say_judged_again(name: &str) {
     );
 }
 
-/// Read a JSON document named on the command line.
+/// What a file that is named on the command line has to be.
+#[derive(Clone, Copy)]
+pub(crate) enum Wanted {
+    Cbom,
+    Sbom,
+    /// One of the two.
+    Either,
+}
+
+/// Read a CBOM named on the command line.
 pub(crate) fn read_json(path: &Path) -> Result<serde_json::Value> {
     read_json_and_sum(path).map(|(document, _)| document)
 }
 
-/// Read a JSON document, and calculate the SHA-256 of its file.
+/// Read a CBOM, and calculate the SHA-256 of its file.
 pub(crate) fn read_json_and_sum(path: &Path) -> Result<(serde_json::Value, String)> {
-    let bytes = read_list(path)?;
+    read_as(path, Wanted::Cbom)
+}
+
+/// Read an SBOM named on the command line, and calculate the SHA-256 of its
+/// file.
+pub(crate) fn read_sbom_and_sum(path: &Path) -> Result<(serde_json::Value, String)> {
+    read_as(path, Wanted::Sbom)
+}
+
+fn read_as(path: &Path, wanted: Wanted) -> Result<(serde_json::Value, String)> {
+    let bytes = read_list(path, wanted)?;
     crate::ingest::check_links(&bytes, &path.display().to_string())?;
-    let document = parse_list(path, &bytes)?;
+    let document = parse_list(path, &bytes, wanted)?;
     Ok((document, crate::parse::hex(&Sha256::digest(&bytes))))
 }
 
-/// Read the file of a CBOM or of another list named on the command line. Who
-/// names the folder itself gets the command that makes a CBOM of it.
-pub(crate) fn read_list(path: &Path) -> Result<Vec<u8>> {
+/// Read the file of a CBOM or of an SBOM named on the command line. Who names
+/// the folder itself is told what belongs there.
+pub(crate) fn read_list(path: &Path, wanted: Wanted) -> Result<Vec<u8>> {
     if path.is_dir() {
         return Err(Error::Refused(format!(
-            "{} is a folder. This command reads a CBOM, the file that a scan writes. {}",
+            "{} is a folder. {}",
             path.display(),
-            how_to_make_a_cbom(path)
+            what_belongs_here(path, wanted)
         )));
     }
     fsio::read_document(path, MAX_DOCUMENT_BYTES)
 }
 
-/// Read the JSON of a list. A file that has no JSON at all is most likely one
-/// that somebody wants to have looked at.
-pub(crate) fn parse_list(path: &Path, bytes: &[u8]) -> Result<serde_json::Value> {
+/// Read the JSON of a CBOM or of an SBOM.
+pub(crate) fn parse_list(path: &Path, bytes: &[u8], wanted: Wanted) -> Result<serde_json::Value> {
     serde_json::from_slice(bytes).map_err(|e| {
-        let first = bytes.iter().find(|byte| !byte.is_ascii_whitespace());
-        let way = match first {
-            None | Some(b'{' | b'[') => String::new(),
-            Some(_) => format!(
-                ". This command reads a CBOM, the file that a scan writes. {}",
-                how_to_make_a_cbom(path)
-            ),
+        let way = match way_on(path, bytes, wanted) {
+            Some(way) => format!(". {way}"),
+            None => String::new(),
         };
         Error::invalid(
             path.display().to_string(),
@@ -766,14 +780,47 @@ pub(crate) fn parse_list(path: &Path, bytes: &[u8]) -> Result<serde_json::Value>
     })
 }
 
-/// The command that makes a CBOM of a folder or a file.
-fn how_to_make_a_cbom(path: &Path) -> String {
+/// The way on for somebody who named a file that is no JSON, by what its
+/// beginning says. `None` when it is JSON with a mistake in it, or empty.
+fn way_on(path: &Path, bytes: &[u8], wanted: Wanted) -> Option<String> {
+    let marks: [&[u8]; 3] = [b"\xff\xfe", b"\xfe\xff", b"\xef\xbb\xbf"];
+    let behind_a_mark = marks.iter().find_map(|mark| bytes.strip_prefix(*mark));
+    // Without its zeros, what is ASCII in UTF-16 can be read like the rest.
+    let start = behind_a_mark.unwrap_or(bytes).iter().take(4096);
+    let start: Vec<u8> = start.copied().filter(|byte| *byte != 0).collect();
+    let start = String::from_utf8_lossy(&start).to_ascii_lowercase();
+    let start = start.trim_start();
+    if start.is_empty() || start.starts_with(['{', '[']) {
+        return behind_a_mark.map(|_| {
+            "The file begins with a byte order mark, which JSON does not have. Windows PowerShell \
+             writes one with >, and --output does not"
+                .to_string()
+        });
+    }
+    let another_form = ["cyclonedx.org/schema/bom", "spdxversion", "spdx.org/rdf"];
+    if matches!(wanted, Wanted::Sbom) || !another_form.iter().any(|name| start.contains(name)) {
+        return Some(what_belongs_here(path, wanted));
+    }
+    Some("CycloneDX and SPDX are read in JSON only".to_string())
+}
+
+/// What the command reads in place of this folder or this file, and for a CBOM
+/// the command that makes one of it.
+fn what_belongs_here(path: &Path, wanted: Wanted) -> String {
+    let reads = match wanted {
+        Wanted::Cbom => "This command reads a CBOM, the file that a scan writes. Make one first",
+        Wanted::Either => "This command checks a CBOM or an SBOM in JSON. To make a CBOM",
+        Wanted::Sbom => {
+            return "The SBOM has to be a file in JSON: CycloneDX 1.4 to 1.7, or SPDX 2.2 or 2.3"
+                .to_string()
+        }
+    };
     let word = as_a_word(&path.display().to_string(), cfg!(windows));
     let word = word.unwrap_or_else(|| {
         let what = if path.is_dir() { "FOLDER" } else { "FILE" };
         what.to_string()
     });
-    format!("Make one first: qnsqy-cbom scan {word} --output cbom.json")
+    format!("{reads}: qnsqy-cbom scan {word} --output cbom.json")
 }
 
 /// A path as one word of a command that somebody copies: as it is, or within
