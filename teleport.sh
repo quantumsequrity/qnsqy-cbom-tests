@@ -1,7 +1,7 @@
 #!/bin/bash
 # Teleport: which key exchange does its SSH server use without a list, with the list of the documentation page, and with one line more? Runs in debian:13 (OpenSSH 10).
 set -u; apt-get update -qq > /dev/null; apt-get install -y -qq curl openssh-client ca-certificates git > /dev/null 2>&1
-V=$(git ls-remote --tags https://github.com/gravitational/teleport 'refs/tags/v*' | sed 's/.*tags\/v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1); M=$(git ls-remote https://github.com/gravitational/teleport refs/heads/master | cut -f1)
+V=$(for v in 19.{0..9}.{0..9}; do curl -fsSI -m 20 "https://cdn.teleport.dev/teleport-v$v-linux-amd64-bin.tar.gz" > /dev/null 2>&1 && echo "$v"; done | sort -V | tail -n 1); M=$(git ls-remote https://github.com/gravitational/teleport refs/heads/master | cut -f1)
 curl -fsSL "https://cdn.teleport.dev/teleport-v$V-linux-amd64-bin.tar.gz" | tar xz; curl -fsSL "https://raw.githubusercontent.com/gravitational/teleport/$M/docs/pages/includes/config-reference/auth-service.yaml" > page.yaml
 echo "Teleport $V ($(teleport/teleport version)) | page at master $M | $(ssh -V 2>&1)"
 sed -n '/^  kex_algos:/,/^ *$/p' page.yaml | grep -E 'kex_algos|^ *- ' > list.txt; echo "the page's list:"; cat list.txt; [ "$(grep -c -- - list.txt)" -ge 5 ] || { echo "LIST NOT FOUND"; exit 1; }
