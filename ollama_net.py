@@ -1,4 +1,4 @@
-"""A very small registry with one tiny model on port 5000 (HTTPS), and on port 5443 a box that drops every first TLS message above 1460 bytes and passes the rest to port 5000."""
+"""A very small registry with one tiny model on port 5000 (HTTPS), and on port 5443 a box that drops every first TLS message above 1460 bytes and passes the rest to port 5000. Port 5444 does the same above 1400 bytes."""
 import hashlib, http.server, json, socket, ssl, threading
 blob = b'GGUF' + bytes(2000); conf = json.dumps({'model_format': 'gguf', 'rootfs': {'type': 'layers', 'diff_ids': []}}).encode(); dig = lambda b: 'sha256:' + hashlib.sha256(b).hexdigest()
 man = json.dumps({'schemaVersion': 2, 'mediaType': 'application/vnd.docker.distribution.manifest.v2+json', 'config': {'mediaType': 'application/vnd.docker.container.image.v1+json', 'digest': dig(conf), 'size': len(conf)},
@@ -37,13 +37,15 @@ def pipe(a, b):
     for s in (a, b):
         try: s.shutdown(socket.SHUT_RDWR)
         except OSError: pass
-def box(q):
+def box(q, most):
     try:
-        h = need(q, 5); first = h + need(q, int.from_bytes(h[3:5], 'big')); drop = len(first) > 1460; print(f'box: {len(first)} bytes {"DROP" if drop else "pass"}', flush=True)
+        h = need(q, 5); first = h + need(q, int.from_bytes(h[3:5], 'big')); drop = len(first) > most; print(f'box: {len(first)} bytes {"DROP" if drop else "pass"}', flush=True)
         if drop:
             while q.recv(65536): pass
             return q.close()
         u = socket.create_connection(('127.0.0.1', 5000)); u.sendall(first); threading.Thread(target=pipe, args=(u, q), daemon=True).start(); pipe(q, u)
     except (OSError, EOFError): q.close()
-l = socket.create_server(('0.0.0.0', 5443))
-while True: threading.Thread(target=box, args=(l.accept()[0],), daemon=True).start()
+def listen(port, most):
+    l = socket.create_server(('0.0.0.0', port))
+    while True: threading.Thread(target=box, args=(l.accept()[0], most), daemon=True).start()
+threading.Thread(target=listen, args=(5444, 1400), daemon=True).start(); listen(5443, 1460)

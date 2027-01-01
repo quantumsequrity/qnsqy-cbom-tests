@@ -14,5 +14,8 @@ try() { # NAME BINARY PORT SECONDS  environment
   echo "RESULT: $([ $r = 124 ] && echo "not finished after $4 s" || echo "ended with $r after $((SECONDS - t)) s")"; tr '\r' '\n' < pull.log | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | grep -av '^ *$' | sort | uniq -c | sort -rn | head -4; echo "the network saw:"; head -14 net.log; kill $s; wait $s 2> /dev/null; }
 try "pull request, no box in between (control)" pr 5000 60
 try "pull request, with the box" pr 5443 240
+grep -a "classical" serve.log | head -4
 try "pull request, with the box, GODEBUG=tlsmlkem=0 (control)" pr 5443 60 GODEBUG=tlsmlkem=0
+try "pull request, with a box for everything above 1400 bytes, GODEBUG=tlskex=pq: no retry without the hybrids wanted" pr 5444 120 GODEBUG=tlskex=pq
+grep -a "classical\|no supported" serve.log | head -4
 try "main, with the box" main 5443 120
