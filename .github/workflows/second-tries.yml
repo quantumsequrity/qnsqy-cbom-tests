@@ -42,3 +42,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker run --rm --privileged -v "$PWD:/s:ro" debian:13 bash /s/strongswan.sh
+  h5bp-nginx:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'h5bp') || contains(github.event.head_commit.message, 'all of them')
+    name: h5bp nginx
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash h5bp-nginx.sh
+  teleport:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'teleport') || contains(github.event.head_commit.message, 'all of them')
+    name: Teleport
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD/teleport.sh:/teleport.sh:ro" -w /root debian:13 bash /teleport.sh
+  dcm4chee:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'dcm4chee') || contains(github.event.head_commit.message, 'all of them')
+    name: dcm4chee
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash dcm4chee.sh

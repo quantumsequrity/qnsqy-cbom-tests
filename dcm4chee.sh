@@ -1,0 +1,15 @@
+#!/bin/bash
+# dcm4chee-arc: does a new installation take a TLS connection on 2762 (DICOM) and 12575 (HL7)? As delivered, and with six more lines in LDAP.
+set -u; L=dcm4che/slapd-dcm4chee:2.6.15-36.0; D=dcm4che/postgres-dcm4chee:18.6-36; A=dcm4che/dcm4chee-arc-psql:${1:-5.36.0}
+docker network create n > /dev/null; for i in $L $D $A; do docker pull -q $i > /dev/null & done; wait; for i in $L $D $A; do docker inspect -f '{{index .RepoDigests 0}}' $i; done
+docker run -d --name ldap --network n $L > /dev/null; docker run -d --name db --network n -e POSTGRES_DB=pacsdb -e POSTGRES_USER=pacs -e POSTGRES_PASSWORD=pacs $D > /dev/null
+docker run -d --name arc --network n -p 2762:2762 -p 12575:12575 -p 11112:11112 -e POSTGRES_DB=pacsdb -e POSTGRES_USER=pacs -e POSTGRES_PASSWORD=pacs -e WILDFLY_WAIT_FOR="ldap:389 db:5432" $A > /dev/null
+ready() { for i in $(seq 90); do docker exec arc sh -c 'grep -hE "Start TCP Listener on .*:(2762|12575)|WFLYSRV0025" /opt/wildfly/standalone/log/server.log' 2> /dev/null | tail -400 > up.txt; [ "$(grep -c 2762 up.txt)" -ge "$1" ] && [ "$(grep -c 12575 up.txt)" -ge "$1" ] && [ "$(grep -c WFLYSRV0025 up.txt)" -ge "$1" ] && { echo "the archive is up after $((i * 4)) s"; return; }; sleep 4; done; echo "NOT READY"; cat up.txt; docker logs arc 2>&1 | tail -15; }
+ask() { for port in 2762 12575; do for v in tls1_3 tls1_2; do r=$(echo | timeout 15 openssl s_client -connect 127.0.0.1:$port -$v 2>&1); echo "port $port $v: $(echo "$r" | grep -m1 -E '^(New|CONNECTED)?.*Cipher is' | sed 's/^New, //') | $(echo "$r" | grep -m1 -oE 'unexpected eof while reading|alert [a-z ]+|errno=[0-9]+' || echo 'no error')"; done; done; }
+ready 1; docker exec arc sh -c 'java -version 2>&1 | head -1; cd "$(dirname "$(readlink -f "$(command -v java)")")/.." && grep -A12 "^jdk.tls.disabledAlgorithms" conf/security/java.security | tr -d "\\\\\n" ; echo'
+echo; echo "=== as delivered"; echo "plain DICOM on 11112 (control): $(timeout 5 bash -c 'echo > /dev/tcp/127.0.0.1/11112' && echo opens)"
+q() { docker exec ldap sh -c ". setenv.sh 2>/dev/null; ldapsearch -x -LLL -o ldif-wrap=no -H ldap://localhost -b \"\$LDAP_BASE_DN\" $1"; }
+q "'(&(dicomTLSCipherSuite=*)(|(dicomPort=2762)(dicomPort=12575)))' dicomPort dcmTLSProtocol dicomTLSCipherSuite"; ask; echo "the archive's log:"; docker exec arc sh -c 'grep -h "SSLHandshakeException" /opt/wildfly/standalone/log/server.log' | sort | uniq -c | head -3
+echo; echo "=== with six more lines in both connections"
+q "'(&(dicomTLSCipherSuite=*)(|(dicomPort=2762)(dicomPort=12575)))' dn" | grep '^dn:' | while read -r line; do printf '%s\nchangetype: modify\nadd: dcmTLSProtocol\ndcmTLSProtocol: TLSv1.3\ndcmTLSProtocol: TLSv1.2\n-\nadd: dicomTLSCipherSuite\n' "$line"; for c in TLS_AES_256_GCM_SHA384 TLS_AES_128_GCM_SHA256 TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256; do echo "dicomTLSCipherSuite: $c"; done; echo; done > m.ldif
+docker exec -i ldap sh -c '. setenv.sh 2>/dev/null; ldapmodify -xw "$LDAP_ROOTPASS" -D "cn=admin,$LDAP_BASE_DN" -H ldap:///' < m.ldif; docker restart arc > /dev/null; ready 2; ask
