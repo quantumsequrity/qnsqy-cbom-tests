@@ -10,8 +10,8 @@ concurrency:
   group: sparkle-mldsa
   cancel-in-progress: true
 env:
-  # branch mldsa of sparkle-project/Sparkle, pull request 3000, 31 December 2026
-  SPARKLE_COMMIT: c30838a37ad91a252aaba1f174c84fbcc0e5fde6
+  # branch mldsa of sparkle-project/Sparkle, pull request 3000, 1 January 2027
+  SPARKLE_COMMIT: 24231d08859c92e5c1b8f1e1ad7335b2cdb23ee0
   # release 2.11.2 of 30 December 2026
   RELEASE_COMMIT: 436ee087635f9632a2337e3f8ad0d91a6daeff65
 jobs:

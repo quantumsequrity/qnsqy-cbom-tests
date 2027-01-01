@@ -20,7 +20,7 @@ PORT = 8931
 ACCOUNT = "sparkle-mldsa-trial"
 NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 # The seed in Tests/SUSignatureVerifierTest.m, line 34, public in the branch:
-# https://github.com/sparkle-project/Sparkle/blob/c30838a37ad91a252aaba1f174c84fbcc0e5fde6/Tests/SUSignatureVerifierTest.m#L34
+# https://github.com/sparkle-project/Sparkle/blob/24231d08859c92e5c1b8f1e1ad7335b2cdb23ee0/Tests/SUSignatureVerifierTest.m#L34
 UNIT_TEST_SEED = bytes([206, 158, 249, 88, 235, 136, 246, 126, 24, 56, 183, 90, 240, 76, 23, 89,
                         85, 190, 139, 16, 87, 237, 57, 32, 63, 71, 193, 224, 96, 7, 157, 9])
 FIXED = "8b747daf7f581d32c9ea82cc8d8123ba502cf7d731dd49bb283ba32b9ee7288f"
@@ -82,6 +82,10 @@ plan("A07", "signed feed (SURequireSignedFeed): sign_update, OpenSSL for EdDSA, 
 plan("A08", "signed feed, one byte changed: sign_update", "refused")
 plan("A09", "generate_appcast with a key file that has only the old key, app with both keys", "exit 1, no feed")
 plan("A10", "generate_appcast with another ML-DSA key than the app has", "exit 0, a warning, 3.0: old")
+plan("A11", "generate_appcast --dump, the three archives in a new folder: standard output, the new items, its new files against the folder",
+     "JSON only, 1.0 2.0 3.0, same files")
+plan("A12", "generate_appcast -i --dump after that: removed files against the folder", "3 removed, all signature files, none left")
+plan("A13", "generate_appcast --dump with another ML-DSA key than the app has", "exit 0, JSON only, item 3.0 added, files added: none, 3.0: old")
 
 UPDATES = {  # update                           old key   new key   both keys
     "both signatures good":                    ("3.0",    "3.0",    "3.0"),
@@ -96,6 +100,8 @@ for i, (update, results) in enumerate(UPDATES.items(), 1):
 plan("U5-old", "real update through a delta: app 1.0 with old key", "3.0 with Trial3.0-1.0.delta")
 plan("U5-both", "real update through a delta: app 2.0 with both keys", "3.0 with Trial3.0-2.0.delta")
 plan("U5-2.11.2", "the same with the updater of release 2.11.2: app 1.0 with old key", "3.0 with Trial3.0-1.0.delta")
+plan("U6", "real update: app with both keys that sets SUVerifyUpdateBeforeExtraction to false", "stays, the error names SUVerifyUpdateBeforeExtraction")
+plan("U7", "real update: app with both keys and a signed feed that sets SURequireFeedBundleIdentifier to false", "stays, the error names SURequireFeedBundleIdentifier")
 
 ALL_READ, ALL_REFUSE = "read by 3 of 3 tools", "refused by 3 of 3 tools"
 plan("K01", "key file: Ed25519 + ML-DSA-87 as OpenSSL writes them by default (seed and expanded key)", ALL_REFUSE)
@@ -363,6 +369,21 @@ def generate_appcast(folder, key_file, *options):
     return run(TOOLS / "generate_appcast", "--key-file", key_file, *options, work / folder, timeout=300)
 
 
+def dump_of(folder, key_file, *options):
+    """generate_appcast --dump: exit code, its JSON (None if standard output holds anything else), its messages."""
+    p = subprocess.run([str(a) for a in (TOOLS / "generate_appcast", "--key-file", key_file, "--dump", *options, work / folder)], capture_output=True, timeout=300)
+    print(f"  generate_appcast --dump {' '.join(options)}: exit {p.returncode}: {clean(p.stderr.decode('utf-8', 'replace'))}")
+    print("  standard output: " + clean(p.stdout.decode("utf-8", "replace")))
+    try:
+        return p.returncode, json.loads(p.stdout)
+    except ValueError:
+        return p.returncode, None
+
+
+def changed(found, what):
+    return sorted(f["path"] for a in found["appcasts"] for f in a["files"][what])
+
+
 def enclosures(feed):
     """[(label, file name, attributes)] of a feed, archives first."""
     found = []
@@ -464,6 +485,25 @@ def appcasts(key_file, ed_key, ml_key, out):
     print("  message:", clean(text))
     case("A10", lambda: f"exit {code}, {'a warning' if 'Warning: SUPublicMLDSAKey' in text else 'no warning'}, {kinds('a10')}")
 
+    for version in ("1.0", "2.0", "3.0"):
+        archive(work / f"apps/{version}/Trial.app", "dump")
+    dump_folder = work / "dump"
+    before = {p.name for p in dump_folder.iterdir()}
+    code, found = dump_of("dump", key_file)
+    there = sorted(p.name for p in dump_folder.iterdir() if p.is_file() and p.name not in before and p.name != "appcast.xml")
+    case("A11", lambda: f"{'JSON only' if found else 'not JSON'}, {' '.join(sorted(v for a in found['appcasts'] for v in a['items']['added']))}, "
+                        + ("same files" if changed(found, "added") == there else f"in the JSON {changed(found, 'added')}, in the folder {there}"))
+    code, found = dump_of("dump", key_file, "-i")
+    gone = [n for n in there if not (dump_folder / n).exists()]
+    left = [p.name for p in dump_folder.iterdir() if p.name.endswith(".mlDsaSignature")]
+    case("A12", lambda: f"{len(changed(found, 'removed'))} removed, "
+                        + ("all signature files" if changed(found, "removed") == gone and all(n.endswith(".mlDsaSignature") for n in gone) else f"gone from the folder: {gone}")
+                        + f", {len(left) or 'none'} left")
+    archive(work / "apps/3.0/Trial.app", "a13")
+    code, found = dump_of("a13", work / "other.key")
+    case("A13", lambda: f"exit {code}, {'JSON only' if found else 'not JSON'}, item {' '.join(v for a in found['appcasts'] for v in a['items']['added'])} added, "
+                        f"files added: {' '.join(changed(found, 'added')) or 'none'}, {kinds('a13')}")
+
 
 # ---------------------------------------------------------------- U: real updates with the project's updater
 served = {"folder": None, "asked": []}
@@ -524,6 +564,7 @@ def updates(ed_key, ml_key):
                 break
             time.sleep(1)
         after = version_of(installed)
+        served["text"] = text
         timeouts += code == "timeout"
         if timeouts == 3:
             raise RuntimeError("three timeouts")
@@ -542,6 +583,12 @@ def updates(ed_key, ml_key):
     for name, version, tool in (("U5-old", "1.0", "branch"), ("U5-both", "2.0", "branch"), ("U5-2.11.2", "1.0", "2.11.2")):
         result, story = update_one(name, work / f"apps/{version}/Trial.app", tool)
         case(name, lambda: f"{result} with " + ", ".join(n for n in served["asked"] if n.endswith((".zip", ".delta"))))
+        detail(name, story)
+    for name, version, off in (("U6", "1.7", {"SUVerifyUpdateBeforeExtraction": False}),
+                               ("U7", "1.8", {"SURequireSignedFeed": True, "SURequireFeedBundleIdentifier": False})):
+        setting = list(off)[-1]
+        result, story = update_one(name, app(f"apps/{name}", version, ed_key, ml_key, **off), "branch")
+        case(name, lambda: f"{result}, " + (f"the error names {setting}" if f"{setting} cannot be disabled" in served["text"] else "no such error"))
         detail(name, story)
     server.shutdown()
 
