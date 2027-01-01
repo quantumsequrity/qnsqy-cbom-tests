@@ -183,6 +183,8 @@ must "request-patched-new-id: keys that are the same as before" "$(shared reques
 
 echo "versions in all boots: $(cat "$WORK"/*/facts | sed -n 's/^FIELD versions //p' | sort | uniq -c)"
 ran=$(cat "$WORK"/*/facts | sed -n 's/^FIELD code //p' | sort | uniq -c | awk '{print $2 ", " $1 " boots"}' | paste -sd' ')
-must "the cloud-init that ran" "$ran" "${CODE:-$(sed -n 's/^FIELD versions cloud-init=\([^ ]*\).*/\1/p' "$WORK/default/facts")}, $boots boots"
+package=$(sed -n 's/^FIELD versions cloud-init=\([^ ]*\).*/\1/p' "$WORK/default/facts")
+case $ran in "${package%%-*},"*) package=${package%%-*};; esac   # Debian's cloud-init names its version without the "-1+deb13u1" of the package
+must "the cloud-init that ran" "$ran" "${CODE:-$package}, $boots boots"
 echo "SUMMARY boots planned=$planned_boots measured=$boots, checks planned=$planned measured=$measured bad=$bad"
 [ $boots = $planned_boots ] && [ $measured = $planned ] && [ $bad = 0 ]
