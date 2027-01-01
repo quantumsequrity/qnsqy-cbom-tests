@@ -1,0 +1,55 @@
+# No secrets. Nothing is published except the artifacts of the run. Every server and client runs on the runner itself.
+name: pulsar-named-groups
+on:
+  push:
+    branches: [pulsar-named-groups]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  BRANCH: 28adfe8b314f7419bb904af54e723333342ad277 # head of apache/pulsar 28190
+  MASTER: 2c11ce1b59e0ddb3341095079a2c5122c2d897a4 # apache/pulsar master, 1 January 2027
+  TESTS: c82090fbe155a3d4a2e8865a5647d599ed76c228 # head of apache/pulsar 28116, adds two test classes
+jobs:
+  build:
+    name: build ${{ matrix.code }}
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [branch, master]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: echo "COMMIT=${{ matrix.code == 'branch' && env.BRANCH || env.MASTER }}" >> "$GITHUB_ENV"
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: server, key: "server-${{ env.COMMIT }}-1" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: corretto, java-version: "25" }
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: bash trial/build.sh "$COMMIT" server
+      - run: cat server/BUILD.txt; ls -l server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "server-${{ matrix.code }}", path: server, if-no-files-found: error, compression-level: 0, retention-days: 3 }
+
+  own-tests:
+    name: the tests of 28190 and 28116, JDK ${{ matrix.jdk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ["25", "21"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: corretto, java-version: "${{ matrix.jdk }}" }
+      - run: bash trial/own-tests.sh
