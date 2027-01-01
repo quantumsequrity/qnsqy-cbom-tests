@@ -28,7 +28,7 @@ while True:
     except Exception: pass
 P
 ask() { r=$(OPENSSL_CONF=$T/open.cnf timeout 10 openssl s_client -connect 127.0.0.1:8443 -tls1_3 "$@" < /dev/null 2>&1); echo "$r" | grep -q 'Cipher is TLS_' && echo "accepted ($(echo "$r" | sed -n 's/.*Cipher is //p' | head -n 1), $(echo "$r" | sed -n 's/^Negotiated TLS1.3 group: //p;s/^Peer Temp Key: //p' | head -n 1))" || echo "refused"; }
-try() { name=$1; shift; "$@" > s.log 2>&1 & p=$!; up=no; for n in $(seq 40); do (echo > /dev/tcp/127.0.0.1/8443) 2> /dev/null && up=yes && break; kill -0 $p 2> /dev/null || break; sleep .25; done
+try() { name=$1; shift; "$@" > s.log 2>&1 & p=$!; up=no; for k in $(seq 40); do (echo > /dev/tcp/127.0.0.1/8443) 2> /dev/null && up=yes && break; kill -0 $p 2> /dev/null || break; sleep .25; done
   if [ $up = no ]; then echo "$name | DOES NOT START: $(sed 's/\x1b\[[0-9;]*m//g' s.log | grep -i 'error\|ciphers' | tail -n 1 | cut -c1-200)"; else echo "$name | no wish: $(ask) | only ChaCha20-Poly1305: $(ask -ciphersuites TLS_CHACHA20_POLY1305_SHA256) | only X25519: $(ask -groups X25519)"; fi; kill $p 2> /dev/null; wait $p 2> /dev/null; sleep .3; }
 echo; try "Debian's Python" python3 s.py; try "Python of uv" "$UV" s.py; try "Python of uv, OPENSSL_MODULES set" env OPENSSL_CONF=/etc/ssl/openssl.cnf OPENSSL_MODULES="$MD" "$UV" s.py
 for i in 1 2; do n=$(cat b$i/name); R="$T/b$i/vllm-rs render $T/m --host 127.0.0.1 --port 8443 --ssl-certfile c.pem --ssl-keyfile k.pem --max-model-len 128"

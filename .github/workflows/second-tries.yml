@@ -86,3 +86,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker run --rm -v "$PWD/vllm.sh:/vllm.sh:ro" debian:13 bash /vllm.sh
+  redis:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'redis') || contains(github.event.head_commit.message, 'all of them')
+    name: Redis ${{ matrix.on }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        on: ["image 8.12.2", "trixie unstable", "bookworm 8.12.2", "bookworm unstable"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash redis.sh ${{ matrix.on }}
