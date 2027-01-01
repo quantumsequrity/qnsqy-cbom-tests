@@ -8,6 +8,7 @@ permissions:
   contents: read
 jobs:
   rabbitmq:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'rabbitmq') || contains(github.event.head_commit.message, 'all of them')
     name: RabbitMQ, ${{ matrix.image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -19,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash rabbitmq.sh "${{ matrix.image }}"
   ollama:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'ollama') || contains(github.event.head_commit.message, 'all of them')
     name: Ollama, pull request 20978 and main
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -26,12 +28,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: GOTOOLCHAIN=auto bash ollama.sh
   coturn:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'coturn') || contains(github.event.head_commit.message, 'all of them')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker run --rm -v "$PWD:/s:ro" debian:13 bash /s/coturn.sh
   strongswan:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'strongswan') || contains(github.event.head_commit.message, 'all of them')
     name: strongSwan
     runs-on: ubuntu-24.04
     timeout-minutes: 30
