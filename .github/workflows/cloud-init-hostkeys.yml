@@ -9,32 +9,34 @@ permissions:
   contents: read
 jobs:
   boot:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.image }}, cloud-init ${{ matrix.code }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        image: [Ubuntu 24.04, Ubuntu 26.04, Ubuntu 26.10, Debian 13]
+        code: [as released, main]
         include:
-          - name: Ubuntu 24.04
+          - image: Ubuntu 24.04
             login: ubuntu
             url: https://cloud-images.ubuntu.com/releases/noble/release-20261213
             file: ubuntu-24.04-server-cloudimg-amd64.img
             sums: SHA256SUMS
             digest: ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
-          - name: Ubuntu 26.04
+          - image: Ubuntu 26.04
             login: ubuntu
             url: https://cloud-images.ubuntu.com/releases/resolute/release-20261212
             file: ubuntu-26.04-server-cloudimg-amd64.img
             sums: SHA256SUMS
             digest: 3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0
-          - name: Ubuntu 26.10
+          - image: Ubuntu 26.10
             login: ubuntu
             url: https://cloud-images.ubuntu.com/releases/stonking/release-20261203
             file: ubuntu-26.10-server-cloudimg-amd64.img
             sums: SHA256SUMS
             digest: 6a412b880c4ba62ce0a4834eebaf62dcc922471f186198871694284799e18680
-          - name: Debian 13
+          - image: Debian 13
             login: debian
             url: https://cloud.debian.org/images/cloud/trixie/20261231-2709
             file: debian-13-genericcloud-amd64-20261231-2709.qcow2
@@ -77,6 +79,15 @@ jobs:
           echo "$DIFF  7426.diff" | sha256sum -c
           git apply --stat --include='cloudinit/*' 7426.diff
 
+      - name: The main branch of cloud-init, for the jobs that run it
+        if: matrix.code == 'main'
+        run: |
+          git init -q "$RUNNER_TEMP/cloud-init" && cd "$RUNNER_TEMP/cloud-init"
+          git fetch -q --depth 1 https://github.com/canonical/cloud-init "$BASE" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$BASE"; git log -1 --format='%H %cI %s'
+          echo "main now: $(git ls-remote https://github.com/canonical/cloud-init refs/heads/main | cut -f1)"
+          echo "SOURCE=$PWD" >> "$GITHUB_ENV"; echo "CODE=main-${BASE:0:8}" >> "$GITHUB_ENV"
+
       - name: The two configurations of the issue, word for word
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,11 +112,11 @@ jobs:
         if: always()
         run: |
           {
-            echo "### ${{ matrix.name }}: $(sed -n 's/^versions in all boots: *//p' "$RUNNER_TEMP/out.txt")"
+            echo "### ${{ matrix.image }}, cloud-init ${{ matrix.code }}: $(sed -n 's/^versions in all boots: *//p' "$RUNNER_TEMP/out.txt")"
             echo "| user data | host keys on the disk | offered on port 22 | keys written before or after port 22 opened | sign-in | cloud-init status | schema |"
             echo "|---|---|---|---|---|---|---|"
             cat "$RUNNER_TEMP/trial/table.md"
             echo; grep '^SUMMARY' "$RUNNER_TEMP/out.txt"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           grep '^BAD' "$RUNNER_TEMP/out.txt" || true
-          grep -qx 'SUMMARY boots planned=22 measured=22, checks planned=120 measured=120 bad=0' "$RUNNER_TEMP/out.txt"
+          grep -qx 'SUMMARY boots planned=22 measured=22, checks planned=121 measured=121 bad=0' "$RUNNER_TEMP/out.txt"

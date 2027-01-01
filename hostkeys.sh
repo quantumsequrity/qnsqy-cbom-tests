@@ -3,9 +3,10 @@
 # the machine has (from inside) and which ones it offers (from outside, with ssh-keyscan). README.md says what must come out.
 # Environment: IMAGE  the image file        LOGIN  its default user
 #              PATCH  diff of pull request 7426      WORK   an empty folder
+#              SOURCE empty: cloud-init stays as the image has it. Else a checkout of cloud-init, and CODE its name: it takes the place of the package
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); port=2222; boots=0; measured=0; bad=0
-planned_boots=22; planned=$((8*2 + 13*7 + 1*6 + 7))   # 8 boots with 2 checks, 13 with 7, one with 6, and 7 single checks
+planned_boots=22; planned=$((8*2 + 13*7 + 1*6 + 8))   # 8 boots with 2 checks, 13 with 7, one with 6, and 8 single checks
 table=$WORK/table.md
 ssh-keygen -q -t ecdsa -b 384 -N '' -C trial -f "$WORK/user"      # a key to sign in with, made for this run only
 
@@ -98,8 +99,17 @@ series() {    # NAME TITLE early|quiet: four first boots with the workaround of 
 }
 shared() { local n=0 k; for k in $(prints "$1"); do [[ " $(prints "$2") " == *" $k "* ]] && n=$((n+1)); done; echo $n; }   # keys that two boots have in common
 
-# ---- the image as it comes, and a copy with the two files of the pull request
+# ---- the image as it comes, or with other code of cloud-init in the place of the package's, and a copy with the two files of the pull request
 u=$here/user-data; m=$WORK/mnt; mkdir "$m"
+if [ -n "${SOURCE:-}" ]; then
+  qemu-img convert -O raw "$IMAGE" "$WORK/source.raw"
+  loop=$(sudo losetup -fP --show "$WORK/source.raw"); sudo mount "${loop}p1" "$m"; p=$m/usr/lib/python3/dist-packages/cloudinit
+  echo "version in the image: $(grep -rhE '^(_PACKAGED_VERSION|_?[A-Z]*VERSION_?_?) *=' "$p/version.py" "$p/meson_versions.py" 2> /dev/null | paste -sd' ')"
+  sudo rm -rf "$p" && sudo cp -r "$SOURCE/cloudinit" "$p" || exit 1
+  printf 'UPSTREAM_VERSION = "%s"\nDOWNSTREAM_VERSION = "%s"\n' "$CODE" "$CODE" | sudo tee "$p/meson_versions.py" > /dev/null      # the one file that its build makes
+  sudo umount "$m"; sudo losetup -d "$loop"
+  qemu-img convert -O qcow2 "$WORK/source.raw" "$WORK/source.qcow2"; rm "$WORK/source.raw"; IMAGE=$WORK/source.qcow2
+fi
 qemu-img convert -O raw "$IMAGE" "$WORK/patched.raw"
 loop=$(sudo losetup -fP --show "$WORK/patched.raw"); sudo mount "${loop}p1" "$m"
 echo "machine-id in the image: '$(head -c 40 "$m/etc/machine-id")'"
@@ -172,5 +182,7 @@ look "the same, new instance-id" "ECDSA-384 RSA-4096" "ECDSA-384 RSA-4096" befor
 must "request-patched-new-id: keys that are the same as before" "$(shared request-patched request-patched-new-id)" 0
 
 echo "versions in all boots: $(cat "$WORK"/*/facts | sed -n 's/^FIELD versions //p' | sort | uniq -c)"
+ran=$(cat "$WORK"/*/facts | sed -n 's/^FIELD code //p' | sort | uniq -c | awk '{print $2 ", " $1 " boots"}' | paste -sd' ')
+must "the cloud-init that ran" "$ran" "${CODE:-$(sed -n 's/^FIELD versions cloud-init=\([^ ]*\).*/\1/p' "$WORK/default/facts")}, $boots boots"
 echo "SUMMARY boots planned=$planned_boots measured=$boots, checks planned=$planned measured=$measured bad=$bad"
 [ $boots = $planned_boots ] && [ $measured = $planned ] && [ $bad = 0 ]

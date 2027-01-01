@@ -39,6 +39,7 @@ echo "== for the script"
 opened=$(ssh_journal | grep -m 1 -E 'Listening on ssh\.socket|Server listening on|Started ssh\.service' | cut -d' ' -f1)
 echo "FIELD instance $(basename "$(readlink -f /var/lib/cloud/instance)")"
 echo "FIELD versions $(dpkg-query -W -f '${Package}=${Version} ' cloud-init openssh-server)"
+echo "FIELD code $(cloud-init --version 2>&1 | awk '{print $NF}')"
 echo "FIELD status $(sed -n 's/^extended_status: //p' /run/trial-report.status)"
 if [ $schema = 0 ]; then echo "FIELD schema valid"; else echo "FIELD schema $(sed -n 's/^.*schema errors: //p' /run/trial-report.schema | head -n 1)"; fi
 echo "FIELD opened ${opened:-never}"
