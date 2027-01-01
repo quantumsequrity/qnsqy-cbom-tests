@@ -2,7 +2,7 @@
 
 [Issue 7333 of cloud-init](https://github.com/canonical/cloud-init/issues/7333) asks for a way to choose the size of the SSH host keys, and shows a workaround with `runcmd`. This trial boots official cloud images in QEMU/KVM with different user data and looks what comes out: from outside with `ssh-keyscan` and a sign-in, from inside with `cloud-init status --long`, `cloud-init schema --system` and `ls -l /etc/ssh`.
 
-Eight jobs run side by side: Ubuntu 24.04, 26.04 and 26.10 and Debian 13, each image from its dated folder and checked against its published checksum. Each image runs once with its own cloud-init, and once with the main branch of cloud-init (f8677636, the newest commit on 1 January 2027) in the place of the package's Python code. Each boot says which one ran. Each job boots 22 times:
+Seven jobs run side by side: Ubuntu 24.04, 26.04 and 26.10 and Debian 13, each image from its dated folder and checked against its published checksum. Each image runs with its own cloud-init, and the three of Ubuntu once more with the main branch of cloud-init (f8677636, the newest commit on 1 January 2027) in the place of the package's Python code. Each boot says which one ran. Each job boots 22 times:
 
 | user data | file in `user-data/` | what must come out |
 |---|---|---|
